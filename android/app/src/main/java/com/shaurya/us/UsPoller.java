@@ -105,7 +105,7 @@ public class UsPoller extends BroadcastReceiver {
         SharedPreferences sp = c.getSharedPreferences("us_poller", Context.MODE_PRIVATE);
         if (latest <= mine || tag.equals(sp.getString("notifiedTag", ""))) return;
         sp.edit().putString("notifiedTag", tag).apply();
-        String notes = rel.optString("body", "").split("\n")[0];
+        String notes = rel.optString("body", "").split("\n")[0].replaceFirst("^[-*]\\s*", "").trim();
         show(c, 99, "", "appupdate", notes.isEmpty() ? "Open us!! to update." : notes);
     }
 
