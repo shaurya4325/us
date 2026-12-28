@@ -132,3 +132,21 @@
 @media (prefers-reduced-motion: reduce) { .link, .person.away .state i { animation: none; } .tabp, .cta, .seg-b { transition: none; } }
 .app.menu .drawer-kicker { display: none; }
 .app.menu .sheet label.row { align-items: center; white-space: nowrap; font: 700 14px var(--m-font); }
+
+/* ---------- update card (shown anywhere in the app, so it carries its own palette) ---------- */
+.upd-bg { position: fixed; inset: 0; z-index: 200; display: grid; place-items: center; padding: 16px; background: rgba(58, 35, 48, 0.38); }
+.upd { width: min(440px, 100%); max-height: 100%; overflow-y: auto; background: #fff; color: #3a2330; border-radius: 28px; padding: 20px 24px; display: flex; flex-direction: column; gap: 8px;
+  font-family: 'Nunito Variable', 'Nunito', system-ui, sans-serif; text-shadow: none; image-rendering: auto; -webkit-font-smoothing: antialiased; }
+.upd * { text-shadow: none; }
+.upd h2 { margin: 0; font: 800 21px/1.25 'Nunito Variable', 'Nunito', system-ui, sans-serif; letter-spacing: -0.01em; color: #3a2330; }
+.upd-sub { margin: 0; font: 600 13.5px 'Nunito Variable', 'Nunito', system-ui, sans-serif; color: #6e5463; }
+.upd-notes { margin: 2px 0; padding: 10px 14px 10px 30px; background: #f6e6ed; border-radius: 18px; font: 500 14px/1.5 'Nunito Variable', 'Nunito', system-ui, sans-serif; color: #3a2330; }
+.upd-bar { position: relative; height: 38px; border-radius: 999px; background: #f6e6ed; overflow: hidden; }
+.upd-bar i { position: absolute; inset: 0 auto 0 0; background: #f2b8cd; border-radius: 999px; transition: width 0.3s ease-out; }
+.upd-bar span { position: relative; display: grid; place-items: center; height: 100%; font: 700 14px 'Nunito Variable', 'Nunito', system-ui, sans-serif; color: #3a2330; }
+.upd-hint { margin: 0; font: 500 14px/1.45 'Nunito Variable', 'Nunito', system-ui, sans-serif; color: #6e5463; }
+.upd-hint.err { color: #8f2a51; }
+.upd-actions { display: flex; justify-content: flex-end; align-items: center; gap: 10px; margin-top: 4px; }
+.upd-later { height: 44px; padding: 0 18px; border-radius: 999px; font: 700 15px 'Nunito Variable', 'Nunito', system-ui, sans-serif; color: #6e5463; background: #f6e6ed; }
+.upd .cta { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 46px; padding: 0 24px; border-radius: 999px; background: #c2416f; color: #fff; font: 800 15px 'Nunito Variable', 'Nunito', system-ui, sans-serif; }
+.gate-note { padding: 8px 14px; border-radius: 16px; background: var(--m-accent-soft); color: #8f2a51 !important; font-weight: 600 !important; }

@@ -5,7 +5,7 @@ import { moodById, type MoodId } from '../config/moodPhotos';
 import { addTo, setDoc, watchCol, watchDoc, getStatus, onStatus, FB, ROOT, type Doc, type SyncStatus } from './sync';
 import { buzz, notify, PATTERNS, sfx, native, nativePrefs, askNotifyPermission, type Sfx } from './fx';
 
-export interface PersonState { since?: number; mood?: MoodId; moodAt?: number; online?: boolean; lastSeen?: number; cutout?: string; roomMode?: string; energy?: number; fcm?: string }
+export interface PersonState { since?: number; mood?: MoodId; moodAt?: number; online?: boolean; lastSeen?: number; cutout?: string; roomMode?: string; energy?: number; fcm?: string; build?: number }
 export interface Ev { id: string; from: Who; to: Who; type: string; text?: string; data?: Doc; at: number }
 export interface Session { roomId: string; who: Who; deviceId: string; v?: number }
 

@@ -17,6 +17,7 @@ import com.getcapacitor.BridgeActivity;
 public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
+        registerPlugin(UpdaterPlugin.class);   // in-app updates from GitHub Releases
         super.onCreate(savedInstanceState);
         UsPoller.schedule(this);
         immersive();

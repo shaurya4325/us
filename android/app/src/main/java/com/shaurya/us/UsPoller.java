@@ -46,6 +46,7 @@ public class UsPoller extends BroadcastReceiver {
         final PendingResult pr = goAsync();
         new Thread(new Runnable() {
             public void run() {
+                try { checkUpdate(c); } catch (Exception e) { android.util.Log.w("UsPoller", e); }
                 try { poll(c); } catch (Exception e) { android.util.Log.w("UsPoller", e); } finally { pr.finish(); }
             }
         }).start();
@@ -86,6 +87,28 @@ public class UsPoller extends BroadcastReceiver {
         sp.edit().putLong("lastAt", max).apply();
     }
 
+    /** a newer build on GitHub Releases → one notification per build, even while the app is closed */
+    static void checkUpdate(Context c) throws Exception {
+        if (!"com.shaurya.us".equals(c.getPackageName())) return;         // the solo test copy does not self-update
+        HttpURLConnection h = (HttpURLConnection) new URL("https://api.github.com/repos/shaurya4325/us/releases/latest").openConnection();
+        h.setConnectTimeout(15000); h.setReadTimeout(15000);
+        h.setRequestProperty("User-Agent", "us-app-updater"); h.setRequestProperty("Accept", "application/vnd.github+json");
+        if (h.getResponseCode() != 200) return;
+        InputStream in = h.getInputStream(); ByteArrayOutputStream bo = new ByteArrayOutputStream(); byte[] b = new byte[8192]; int n;
+        while ((n = in.read(b)) > 0) bo.write(b, 0, n);
+        in.close();
+        JSONObject rel = new JSONObject(bo.toString("UTF-8"));
+        String tag = rel.optString("tag_name", "");
+        int latest; try { latest = Integer.parseInt(tag.replaceAll("[^0-9]", "")); } catch (Exception e) { return; }
+        android.content.pm.PackageInfo pi = c.getPackageManager().getPackageInfo(c.getPackageName(), 0);
+        long mine = Build.VERSION.SDK_INT >= 28 ? pi.getLongVersionCode() : pi.versionCode;
+        SharedPreferences sp = c.getSharedPreferences("us_poller", Context.MODE_PRIVATE);
+        if (latest <= mine || tag.equals(sp.getString("notifiedTag", ""))) return;
+        sp.edit().putString("notifiedTag", tag).apply();
+        String notes = rel.optString("body", "").split("\n")[0];
+        show(c, 99, "", "appupdate", notes.isEmpty() ? "Open us!! to update." : notes);
+    }
+
     static String str(JSONObject f, String key) { JSONObject o = f.optJSONObject(key); return o == null ? "" : o.optString("stringValue", ""); }
 
     static void show(Context c, int i, String from, String type, String text) {
@@ -103,6 +126,7 @@ public class UsPoller extends BroadcastReceiver {
             case "zipper": title = "🤐 " + n + " hid something inside " + text; body = "Unzip the heart to find it."; break;
             case "summon": title = "💗 " + n + " is waiting at the gate of us!!"; body = "Tap to enter our world together"; vib = new long[]{0, 200, 100, 200, 100, 400}; break;
             case "update": title = "✨ " + n + " pushed a new update to us!!"; break;
+            case "appupdate": title = "✨ A new version of us!! is ready"; body = text + " Tap to update."; break;
             case "build": title = "🏡 " + n + " built " + text; body = "Come see our house"; break;
             case "cook": title = "🍳 " + n + " cooked " + text + " for you"; break;
             case "adopt": title = "🐾 " + n + " adopted " + text; break;

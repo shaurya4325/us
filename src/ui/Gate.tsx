@@ -38,6 +38,9 @@ export function Gate() {
         </div>
         <h1>{pOn ? 'Opening our world…' : `Waiting for ${PEOPLE[partner].name}`}</h1>
         <p>Our world opens when we're both here. The spaces above still work while you wait.</p>
+        {!!states[me].build && !!states[partner].build && states[me].build !== states[partner].build && (
+          <p className="gate-note">{(states[me].build ?? 0) < (states[partner].build ?? 0) ? `${PEOPLE[partner].name} has a newer version (build ${states[partner].build}). Update yours to play together.` : `${PEOPLE[partner].name} is on an older version (build ${states[partner].build}). Ask them to tap Update.`}</p>
+        )}
         <button className="cta" disabled={cool > 0 || pOn} onClick={summon}>
           <Ico name="bell" />{cool > 0 ? `Summoned · ${cool}s` : `Summon ${PEOPLE[partner].name}`}
         </button>

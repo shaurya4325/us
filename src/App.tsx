@@ -15,6 +15,8 @@ import { Studio, UpdateModal } from './ui/Studio';
 import { music, unlockAudio } from './world/sound';
 import { SOLO, startSoloBot } from './dev/soloBot';
 import { Ico } from './ui/icons';
+import { AutoUpdate } from './ui/AutoUpdate';
+import { installedBuild } from './lib/updater';
 
 const World = lazy(() => import('./ui/World').then((m) => ({ default: m.World })));
 
@@ -48,6 +50,7 @@ export default function App() {
   return (
     <>
       <div className="rotate"><div className="col center"><div style={{ fontSize: 48 }}>📱↻</div><h2>Turn your phone sideways</h2><div className="muted">us!! is played in landscape.</div></div></div>
+      <AutoUpdate />
       {!s ? <Pairing onPaired={(x) => { localStorage.setItem(SKEY, JSON.stringify(x)); setS(x); }} /> : (
         <VelvetProvider s={s}>
           <Home onLeave={() => { setDoc(`${ROOT}/${s.roomId}`, { seats: { [s.who]: null } }); localStorage.removeItem(SKEY); setS(null); }} />
@@ -60,8 +63,10 @@ export default function App() {
 type Phase = 'gate' | 'countdown' | 'world';
 
 function Home({ onLeave }: { onLeave: () => void }) {
-  const { me, partner, states, tease, status, toast, base } = useVelvet();
+  const { me, partner, states, tease, status, toast, base, setMe } = useVelvet();
   useEffect(() => (SOLO ? startSoloBot(base, partner) : undefined), [base, partner]);
+  // tell the partner which build this phone runs (the gate nudges whoever is behind)
+  useEffect(() => { installedBuild().then(({ build }) => setMe({ build })); }, []); // eslint-disable-line
   const [drawer, setDrawer] = useState<string | null>(null);
   const [settings, setSettings] = useState(false), [studio, setStudio] = useState(false);
   const [phase, setPhase] = useState<Phase>('gate');
