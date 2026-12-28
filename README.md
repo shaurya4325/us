@@ -95,7 +95,28 @@ Music is by Kevin MacLeod (incompetech.com) under CC BY 4.0. The credit is shown
 
 The rules are in `firestore.us.rules`. Add them to the main rules file and deploy, or live sync shows "blocked".
 
-## Release
+## Release (automatic updates)
+
+The app runs on its own over the internet: its files are bundled in the APK and it syncs through Firebase, so no laptop or local server is needed.
+
+To ship an update to both phones:
+
+```bash
+node tools/release.mjs "One line per change"      # add --dry to build without publishing
+```
+
+This builds the next build number (`vN`, which is also the Android versionCode), signs it with `android/release.keystore` and publishes it as the latest GitHub Release, `us-app.apk`. Every installed us!! from build 7 on then:
+
+- checks the latest release on start, on resume and every 20 minutes, and shows **A new version of us!! is ready**;
+- downloads the APK in-app with **Update now** and opens Android's installer (Android asks once to allow installs from us!!);
+- when closed, gets a notification from the 15-minute background poller (`UsPoller.checkUpdate`).
+
+The gate also shows when the two phones are on different builds. The repo must stay **public**: phones read releases without a token.
+
+The solo test copy (`com.shaurya.us.test`, label "us!! test", bot partner) builds with `VITE_SOLO=1 vite build --mode demo` and `US_APP_ID=com.shaurya.us.test`. It never self-updates.
+
+## Old CI notes
+
 
 `.github/workflows/deploy.yml` builds the signed APK and publishes it as the latest GitHub Release asset `us-app.apk`. It also prints a QR code in the run summary and deploys the QR page to Pages. The Pages site contains only the download page, with no photos.
 
