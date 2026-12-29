@@ -89,7 +89,7 @@ export function ToolWheel({ at, w, onPick, onClose }: { at: { x: number; y: numb
 }
 
 type Tab = 'pouch' | 'tools' | 'gifts';
-export function Inventory({ w, path, me, partner, bar, setBar, sel, onHold, onEat, onGift, close }: {
+export function Inventory({ w, path, me, partner, bar, setBar, onHold, onEat, onGift, close }: {
   w: WorldDoc; path: string; me: Who; partner: Who; bar: string[]; setBar: (b: string[]) => void; sel: number;
   onHold: (id: string) => void; onEat: (id: string) => void; onGift: (id: string) => void; close: () => void;
 }) {
@@ -122,7 +122,7 @@ export function Inventory({ w, path, me, partner, bar, setBar, sel, onHold, onEa
         </div>
         {tab === 'pouch' && (
           <>
-            <div className="small muted">Everything either of you gathers lands here, live on both phones. Tap an item, then a hotbar slot below to hold it.</div>
+            <div className="small muted">Everything either of you gathers lands here, on both screens. Tap an item to hold it, gift it or put it on your bar.</div>
             <div className="slotgrid">
               {items.map((id) => (
                 <button key={id} className={'slot' + (pick === id ? ' on' : '')} onClick={() => { setPick(pick === id ? null : id); sound('tick'); }} title={item(id).name}>
@@ -175,17 +175,16 @@ export function Inventory({ w, path, me, partner, bar, setBar, sel, onHold, onEa
               {I?.cat === 'treat' && <button className="btn ghost" onClick={() => { onEat(pick); setPick(null); }}>Eat</button>}
               {!isTool(pick) && GIFTABLE(pick) && <button className="btn ghost" onClick={() => { onGift(pick); setPick(null); }}>Gift to {PEOPLE[partner].name}</button>}
             </div>
+            <div className="barpick" role="group" aria-label="Put it on your bar">
+              <span className="small">Put on bar</span>
+              {bar.map((id, i) => (
+                <button key={i} className={'slot' + (id === pick ? ' on' : '')} aria-label={`Slot ${i + 1}`} onClick={() => (id === pick ? setBar(bar.map((x) => (x === pick ? '' : x))) : assign(i))}>
+                  {id ? <Icon id={id} /> : <small className="k">{i + 1}</small>}
+                </button>
+              ))}
+            </div>
           </div>
         )}
-        <div className="small muted" style={{ marginTop: 6 }}>Hotbar {pick ? '· tap a slot to put it there' : ''}</div>
-        <div className="row wrap" style={{ gap: 8 }}>
-          {bar.map((id, i) => (
-            <button key={i} className={'slot' + (i === sel ? ' on' : '')} onClick={() => (pick ? assign(i) : null)} onDoubleClick={() => { const b = [...bar]; b[i] = ''; setBar(b); }}>
-              {id && <Icon id={id} />}{id && !isTool(id) && <b className="n">{inv[id] ?? 0}</b>}
-            </button>
-          ))}
-          {pick && <button className="pill" onClick={() => { setBar(bar.map((x) => (x === pick ? '' : x))); }}>Remove</button>}
-        </div>
       </motion.div>
     </>
   );

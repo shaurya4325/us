@@ -29,8 +29,12 @@ export const MOOD_PHOTOS: Record<Who, Partial<Record<MoodId, string[]>>> = {
   },
 };
 
+// Builds are downloadable by anyone, so the game shows initials unless a player uploads a picture.
+// A private build can bring its own mood photos back with VITE_PHOTOS=1.
+const PHOTOS = import.meta.env.VITE_PHOTOS === '1';
 /** Photo for a person's mood with clean fallbacks: exact mood → chill → any photo → uploaded cutout → null (monogram). */
 export function moodPhoto(who: Who, mood: string | undefined, cutout?: string, seed = 0): string | null {
+  if (!PHOTOS) return cutout ?? null;
   const set = MOOD_PHOTOS[who];
   const list = set[mood as MoodId] ?? set.chill ?? Object.values(set).flat();
   if (list && list.length) return list[seed % list.length];

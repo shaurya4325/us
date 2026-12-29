@@ -26,7 +26,7 @@ export const BLOCKS: Record<Placeable | 'table' | 'board', { name: string; icon:
 };
 
 const R = (id: string, station: Station, cost: Cost, rest: Partial<Recipe> = {}): Recipe => ({ id, station, cost, ...rest });
-export const RECIPES: Recipe[] = [
+const BASE_RECIPES: Recipe[] = [
   // Crafting Table · tools
   R('t:hatchet', 'table', { wood: 3, stone: 2 }, { tab: 'Tools', tool: 'hatchet' }),
   R('t:pickaxe', 'table', { wood: 4, stone: 3 }, { tab: 'Tools', tool: 'pickaxe' }),
@@ -69,17 +69,22 @@ export const RECIPES: Recipe[] = [
   R('h:cocoaRose', 'hearth', { flower: 3, nectar: 1 }, { out: { cocoaRose: 1 } }),
   R('h:momos', 'hearth', { fish: 1, flower: 1 }, { out: { momos: 2 } }),
   R('h:cake', 'hearth', { nectar: 2, cotton: 1 }, { out: { cake: 1 } }),
+  R('h:pie', 'hearth', { pumpkin: 2, nectar: 1 }, { out: { pie: 2 } }),
+  R('h:berryTea', 'hearth', { frostBerry: 3 }, { out: { berryTea: 1 } }),
   R('h:ramen', 'hearth', { fish: 2, moss: 1 }, { out: { ramen: 1 } }),
 ];
+// Balance: things you keep (tools, stations, furniture) cost real gathering; smelting and cooking stay gentle.
+const FACTOR: Partial<Record<Station, number>> = { table: 1.7, loom: 1.5 };
+export const RECIPES: Recipe[] = BASE_RECIPES.map((r) => ({ ...r, cost: Object.fromEntries(Object.entries(r.cost).map(([k, v]) => [k, Math.ceil((v ?? 0) * (r.id === 'd:bouquet' ? 1 : FACTOR[r.station] ?? 1))])) as Cost }));
 export const recipesFor = (s: Station, tab?: Tab) => RECIPES.filter((r) => r.station === s && (!tab || r.tab === tab));
 
 /* ---------------- Starlight Anvil: cost to reach tier n (1..4) ---------------- */
 export const UPGRADE: Cost[] = [
   {},
-  { stone: 6, crystal: 1 },
-  { sakuraWood: 4, azureWood: 4, gem: 1 },
-  { roseIngot: 3, pinkQuartz: 2, gem: 1 },
-  { shard: 4, skyQuartz: 2, gem: 2 },
+  { stone: 14, crystal: 2 },
+  { sakuraWood: 8, azureWood: 8, gem: 1 },
+  { roseIngot: 6, pinkQuartz: 3, amberGem: 3, gem: 1 },
+  { shard: 8, skyQuartz: 4, iceCrystal: 4, gem: 2 },
 ];
 export const tierName = (t: number) => TIERS[Math.max(0, Math.min(4, t))].name;
 
@@ -106,7 +111,7 @@ export const QUESTS: Quest[] = [
   { id: 'hug', text: 'Share 3 hugs', ev: 'hug', goal: 3, stars: 1 },
   { id: 'dance', text: 'Dance together twice', ev: 'dance', goal: 2, stars: 1 },
   { id: 'fish', text: 'Catch 3 koi', ev: 'r:fish', goal: 3, stars: 2 },
-  { id: 'visit', text: 'Visit all five biomes together', ev: 'visit', goal: 5, stars: 3, coop: true },
+  { id: 'visit', text: 'Visit five biomes together', ev: 'visit', goal: 5, stars: 3, coop: true },
 ];
 export const dayKey = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 /** the same three quests on both phones: seeded by the date, always at least one co-op quest */

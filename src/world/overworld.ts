@@ -3,12 +3,13 @@
 // the sky/fog blend between biomes and everything you can interact with outside.
 import * as THREE from 'three';
 import {
-  BIOMES, BIOME_IDS, EDGE, FOOTBRIDGES, PLOT, POND, SHRINE, STREAM, biomeAt, landInfo, platformH, sampleTerrain, superR, waterAt,
+  BIOMES, BIOME_IDS, EDGE, FOOTBRIDGES, PLOT, POND, SHRINE, STREAM, biomeAt, landInfo, platformH, sampleTerrain, superR, swimAt, waterAt,
   type BiomeId, type Surface,
 } from '../data/biomes';
 import { BLOCKS, dayKey } from '../data/craftingRegistry';
-import { SKY } from './daylight';
+import { CLOCK, SKY } from './daylight';
 import { Kit, LIGHT, addLights, basic, disposeTree, labelSprite, mat, pbr, rand, seeThrough, softDot, waterMaterial, windy } from './gfx';
+import { ACTIVITIES, BOUQUET_FLOWERS, MEADOW, activity } from '../data/activities';
 import { Q } from './quality';
 import { CABLE_COST, ROOMS, canAfford, costText, item, negate, type RoomCell } from './catalog';
 import { GIANTS, KINDS, SPAWNS, type NodeKindId, type Part } from './nodes';
@@ -79,7 +80,7 @@ export class Overworld implements SceneAPI {
     this.fogC.set(BIOMES.prairie.fog); this.fogTarget.copy(this.fogC); this.paintSky();
     this.streamer = new BiomeStreamer(S, this.uTime);
     this.ruins = new Structures(this.streamer.groups);
-    this.buildNodes(); this.buildHomestead(); this.buildLife();
+    this.buildNodes(); this.buildHomestead(); this.buildLife(); this.buildActivities();
     this.streamer.groups.prairie.add(this.house);
     S.add(this.decorMesh);
     const pk = new Kit().ball(0.14, 0xfff0c8).build();
@@ -107,7 +108,7 @@ export class Overworld implements SceneAPI {
       this.nearT += B.fogNear * k; this.farT += B.fogFar * k;
     }
     // the time of day washes over the biome's own sky
-    if (Q.pbr) { this.skyTarget.forEach((c, i) => c.lerp(SKY.tint[i], SKY.mix)); this.fogTarget.lerp(this.col.copy(SKY.tint[1]).lerp(SKY.tint[2], 0.4), SKY.mix * 0.9); }
+    if (Q.pbr || CLOCK.scene !== null) { this.skyTarget.forEach((c, i) => c.lerp(SKY.tint[i], SKY.mix)); this.fogTarget.lerp(this.col.copy(SKY.tint[1]).lerp(SKY.tint[2], 0.4), SKY.mix * 0.9); }
   }
 
   /* ---------------- resource nodes ---------------- */
@@ -134,7 +135,8 @@ export class Overworld implements SceneAPI {
     place('flower', 0, 19, 8, 2, 2, 'f'); place('flower', -19, -6, 6, 2, 2, 'f'); place('flower', 19, 8, 6, 2, 2, 'f');
     place('flower', -4, -9, 8, 3, 2, 'f'); place('flower', 10, -1, 6, 2, 2, 'f'); place('flower', -9, 12, 5, 2, 2, 'f');
     // keep the new camp, the land bridges and the ruins clear (dropping a node never renames the others)
-    const keepClear = [...Object.values(CAMP), { x: 21, z: 1 }, { x: -21, z: -1 }, { x: 1, z: -21 }, { x: -1, z: 21 }];
+    const keepClear = [...Object.values(CAMP), { x: 21, z: 1 }, { x: -21, z: -1 }, { x: 1, z: -21 }, { x: -1, z: 21 }, ...ACTIVITIES.filter((a) => a.biome === 'prairie')];
+    place('flower', MEADOW.x, MEADOW.z, 9, 8, 1.5, 'f');
     this.nodes = list.filter((n) => keepClear.every((c) => Math.hypot(n.x - c.x, n.z - c.z) > 2.1));
     for (let i = 0; i < 20; i++) this.nodes.push({ id: '', kind: 'planted', biome: 'prairie', x: 0, z: 0, y: 0, s: 0, idx: 0, hp: 0, wob: 0, rot: 0 });
     // the four outer biomes
@@ -192,6 +194,7 @@ export class Overworld implements SceneAPI {
     if (b === 'sakura' && (Math.abs(z - STREAM.z(x)) < 2.8 || Math.hypot(x - SHRINE.x, z - SHRINE.z) < SHRINE.r + 1.8)) return false;
     if (FOOTBRIDGES.some((f) => Math.hypot(x - f.x, z - f.z) < 3.5)) return false;
     if (struct.some(([sx, sz, sr]) => Math.hypot(x - sx, z - sz) < sr)) return false;
+    if (ACTIVITIES.some((a) => Math.hypot(x - a.x, z - a.z) < 3.2)) return false;
     if (GIANTS.some((g) => Math.hypot(x - g.x, z - g.z) < 4)) return false;
     return this.nodes.every((n) => n.biome !== b || Math.hypot(n.x - x, n.z - z) > d);
   }
@@ -365,6 +368,33 @@ export class Overworld implements SceneAPI {
     }
   }
 
+  /** a small set for each shared activity, drawn as one mesh per biome */
+  private buildActivities() {
+    for (const a of ACTIVITIES) {
+      const k = new Kit(true), g = new Kit(false, true), y = H(a.x, a.z), fx = Math.sin(a.face), fz = Math.cos(a.face), at = (f: number, s: number) => [a.x + fx * f + fz * s, a.z + fz * f - fx * s] as const;
+      const rug = (c1: number, c2: number) => k.box(2.3, 0.05, 1.7, c1, a.x, y + 0.02, a.z, a.face).box(2.0, 0.06, 1.4, c2, a.x, y + 0.02, a.z, a.face);
+      if (a.id === 'sunset') rug(0xff9ec4, 0xfff1f6);
+      if (a.id === 'stars') rug(0x5a62a8, 0x7d86cc);
+      if (a.id === 'picnic') { rug(0xd9546a, 0xfff4ee); const [x, z] = at(0.45, 0); k.box(0.42, 0.24, 0.3, 0xb98057, x, y + 0.07, z, a.face).add(new THREE.TorusGeometry(0.17, 0.02, 6, 14, Math.PI), 0x8a5a3c, x, y + 0.3, z, 0, a.face); const [px, pz] = at(0.5, 0.55), [qx, qz] = at(0.5, -0.55); k.cyl(0.13, 0.1, 0.03, 0xffffff, px, y + 0.08, pz, 14).ball(0.07, 0xe8415f, px, y + 0.14, pz).cyl(0.13, 0.1, 0.03, 0xffffff, qx, y + 0.08, qz, 14).ball(0.07, 0xf2b84a, qx, y + 0.14, qz); }
+      if (a.id === 'fishing') for (const s of [-1, 0, 1]) { const [x, z] = at(-0.1, s * 1.05); k.box(1.0, 0.09, 1.5, 0xb98a63, x, y + 0.01, z, a.face); }
+      if (a.id === 'lanterns') for (const s of [-1.6, 1.6]) { const [x, z] = at(0.3, s); k.cyl(0.04, 0.05, 1.5, 0x7d4f45, x, H(x, z), z); g.ball(0.17, 0xffb26a, x, H(x, z) + 1.55, z, 1, 1.25, 1, 2); }
+      if (a.id === 'campfire') {
+        const [x, z] = at(0.95, 0), fy = H(x, z); for (let i = 0; i < 9; i++) k.add(new THREE.DodecahedronGeometry(0.13, 0), 0xa9a4b4, x + Math.cos(i * 0.7) * 0.42, fy + 0.05, z + Math.sin(i * 0.7) * 0.42);
+        for (let i = 0; i < 4; i++) k.add(new THREE.CylinderGeometry(0.05, 0.06, 0.7, 7), 0x6b4632, x, fy + 0.16, z, 0.9, i * 1.57, 0);
+        g.add(new THREE.ConeGeometry(0.2, 0.62, 9), 0xff8a2c, x, fy + 0.42, z).add(new THREE.ConeGeometry(0.11, 0.38, 8), 0xffe08a, x, fy + 0.36, z);
+        k.add(new THREE.CylinderGeometry(0.17, 0.19, 2.2, 10), 0x8a5f42, a.x, y + 0.12, a.z, 0, a.face, Math.PI / 2);
+      }
+      if (a.id === 'leaves') { const r = rand(5); for (let i = 0; i < 46; i++) { const [x, z] = at(0.9 + (r() - 0.5) * 1.5, (r() - 0.5) * 1.9); k.ball(0.17, [0xe0742e, 0xf0a53a, 0xc9402c][i % 3], x, H(x, z) + 0.05 + r() * 0.28, z, 1.2, 0.35, 1, 1); } }
+      if (a.id === 'snowman') {
+        const [x, z] = at(0.75, 0), sy = H(x, z); k.ball(0.42, 0xf8fcff, x, sy + 0.32, z, 1, 0.92, 1, 3).ball(0.3, 0xf8fcff, x, sy + 0.86, z, 1, 0.95, 1, 3).ball(0.22, 0xf8fcff, x, sy + 1.24, z, 1, 1, 1, 3)
+          .add(new THREE.TorusGeometry(0.22, 0.06, 8, 18), 0xe04a6a, x, sy + 1.05, z, Math.PI / 2).add(new THREE.ConeGeometry(0.035, 0.2, 8), 0xf08a2c, x + fx * 0.28, sy + 1.25, z + fz * 0.28, Math.PI / 2, 0, 0).cyl(0.16, 0.16, 0.2, 0x3a2f3c, x, sy + 1.4, z, 14).cyl(0.25, 0.25, 0.03, 0x3a2f3c, x, sy + 1.4, z, 16);
+      }
+      const G = this.streamer.groups[a.biome];
+      if (k.parts.length) { const m = new THREE.Mesh(k.build(), pbr('trim')); m.castShadow = m.receiveShadow = Q.shadows; G.add(m); }
+      if (g.parts.length) G.add(new THREE.Mesh(g.build(), basic(0xffffff, { vertexColors: true })));
+    }
+  }
+
   /* ---------------- the house on the plot ---------------- */
   private rebuildHouse() {
     disposeTree(this.house); this.house.clear();
@@ -438,7 +468,8 @@ export class Overworld implements SceneAPI {
     for (const f of FOOTBRIDGES) { const h = platformH(f, x, z); if (h !== null && h <= y + 0.65 && (best === null || h > best)) best = h; }
     const t = sampleTerrain(x, z);
     if (t.L < -0.2) return best;
-    if (Math.hypot(x - POND.x, z - POND.z) < POND.r - 0.2 || Math.hypot(x - SHRINE.x, z - SHRINE.z) < SHRINE.r - 0.2 || t.h < -0.95) return best;
+    if (Math.hypot(x - SHRINE.x, z - SHRINE.z) < SHRINE.r - 0.2 ) return best;
+    const sw = swimAt(x, z, t.h); if (sw !== null) return best === null || sw > best ? sw : best;
     const now = Date.now();
     for (const n of this.grid.near(x, z, 1.7, this.tmp)) {
       const K = KINDS[n.kind]; if (!K.col || this.isDown(n, now)) continue;
@@ -474,6 +505,8 @@ export class Overworld implements SceneAPI {
       if (K.giant) { const hp = this.world.giants?.[n.id]?.hp ?? 0; out.push({ id: n.id, x: n.x, z: n.z, r: K.col + 1.3, label: `${K.label} ${hp}/${K.hp}`, icon: K.icon, tool: K.tool, needs: K.needs, hint: 'giant' }); continue; }
       out.push({ id: n.id, x: n.x, z: n.z, r: Math.max(1.2, K.col + 0.9), label: K.label, icon: K.icon, tool: K.tool, needs: K.needs, minTier: K.minTier });
     }
+    for (const a of ACTIVITIES) if (near(a.x, a.z, 3)) out.push({ id: 'act:' + a.id, x: a.x, z: a.z, r: 2.4, label: a.verb, icon: a.icon, hint: 'important', needs: a.id === 'fishing' ? 'rod' : undefined });
+    if (near(MEADOW.x, MEADOW.z, 5) && (this.world.inv?.flower ?? 0) >= BOUQUET_FLOWERS) out.push({ id: 'bouquet', x: MEADOW.x, z: MEADOW.z, r: 2.6, label: 'Tie a bouquet', icon: '💐' });
     this.bugs.forEach((b, i) => b.gone < now && near(b.x, b.z, 2.5) && out.push({ id: 'bug' + i, x: b.x, z: b.z, r: 1.7, label: b.biome === 'azure' ? 'Catch firefly' : 'Catch', icon: '🦋', tool: 'net', needs: 'net' }));
     if ([[1.3, 0], [-1.3, 0], [0, 1.3], [0, -1.3], [0, 0]].some(([dx, dz]) => waterAt(px + dx, pz + dz) !== null && sampleTerrain(px + dx, pz + dz).h < -0.08)) out.push({ id: 'fish', x: px, z: pz, r: 9, label: 'Fish', icon: '🎣', tool: 'rod', needs: 'rod' });
     if (near(0, 0, 18)) {
@@ -517,6 +550,12 @@ export class Overworld implements SceneAPI {
       return;
     }
     if (id === 'sniff') { const s = this.sniffs.find((x) => x.until > now); if (s) s.until = 0; E.play('pat', 0.6); E.fx('crystal', E.player.x, E.player.y + 0.3, E.player.z, 20); E.give({ crystal: 1 }, E.player.x, E.player.y + 1, E.player.z, 'hidden crystal'); return; }
+    if (id.startsWith('act:')) {
+      const a = activity(id.slice(4))!;
+      if (!E.partnerAt.here || Math.hypot(E.partnerAt.x - a.x, E.partnerAt.z - a.z) > 6) { E.sound('miss'); E.toast(`Bring ${E.partnerName}`, `${a.name} is for the two of you`); return; }
+      E.couple(a.id); return;
+    }
+    if (id === 'bouquet') { E.play('pat', 1); E.sound('sparkle'); E.fx('blossom', E.player.x, E.player.y + 0.6, E.player.z, 18); E.patch({}, { 'inv.flower': -BOUQUET_FLOWERS, 'inv.bouquet': 1 }); E.toast('💐 Bouquet tied', `Hold it and give it to ${E.partnerName}`); return; }
     if (id === 'door') return E.enter();
     if (id === 'plot') return E.ui('build');
     if (id === 'board') return E.ui('quests');

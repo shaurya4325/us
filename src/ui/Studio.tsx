@@ -40,7 +40,7 @@ export function UpdateModal() {
     <div className="sheet-bg" style={{ zIndex: 120 }}>
       <motion.div className="glass sheet col center modal-update" initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={spring}>
         <div style={{ fontSize: 40 }}>✨</div>
-        <h2>{PEOPLE[(u.by as 'shaurya') ?? 'shaurya']?.name ?? 'Shaurya'} Pushed a New Update to us!!</h2>
+        <h2>{PEOPLE[(u.by as 'shaurya') ?? 'shaurya']?.name ?? 'Your partner'} Pushed a New Update to us!!</h2>
         {u.title && <b>{u.title}</b>}
         {u.notes && <div className="muted small" style={{ whiteSpace: 'pre-wrap' }}>{u.notes}</div>}
         {u.cards && <div className="small">{Object.entries(u.cards).map(([k, v]) => `${v?.length ?? 0} new ${DECK_LABEL[k as Deck]}`).filter((x) => !x.startsWith('0')).join(' · ')}</div>}
@@ -67,7 +67,7 @@ export function Studio({ onClose }: { onClose: () => void }) {
     const b = Number(build) || APP_BUILD;
     setU({ version: Date.now(), title: title || 'Something new for you', notes, cards: merged, build: b, apk, by: me, at: Date.now() }, false);
     send('update', title || 'New surprises inside');
-    sfx('shimmer'); toast('✨ Update published', 'Arushi will see it the next time she opens us!!');
+    sfx('shimmer'); toast('✨ Update published', `${PEOPLE.arushi.name} will see it the next time they open us!!`);
     setTitle(''); setNotes(''); setCards('');
   };
   return (
@@ -90,7 +90,7 @@ export function Studio({ onClose }: { onClose: () => void }) {
               <input className="field grow" placeholder="APK download URL (GitHub release)" value={apk} onChange={(e) => setApk(e.target.value)} />
             </div>
             <div className="small muted">This phone runs build {APP_BUILD}. Raise the build number after you publish a new .apk release and she gets a one-tap download.</div>
-            <Tap className="btn" onClick={publish}>Publish to Arushi ✨</Tap>
+            <Tap className="btn" onClick={publish}>Publish to {PEOPLE.arushi.name} ✨</Tap>
             {u?.version && <div className="small muted">Last published: {new Date(u.version).toLocaleString()} · {u.title}</div>}
           </>
         )}

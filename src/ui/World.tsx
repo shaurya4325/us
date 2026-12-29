@@ -6,7 +6,7 @@ import type { WorldDoc } from '../world/types';
 import type { Act } from '../world/net';
 import { patch } from '../lib/sync';
 import { useShared, useVelvet } from '../lib/velvet';
-import { PEOPLE, CAPES, type Who } from '../config/people';
+import { PEOPLE, CAPES, bothNames, type Who } from '../config/people';
 import { MOOD_PHOTOS } from '../config/moodPhotos';
 import { music, note, sound } from '../world/sound';
 import { ZONE_TRACKS } from '../audio/BiomeAudioManager';
@@ -20,10 +20,18 @@ import { SOLO, setSoloEngine } from '../dev/soloBot';
 import { EmoteButton, Hotbar, Inventory, ToolWheel, loadBar, saveBar, syncBar, Icon } from './InventoryHUD';
 import { Cooking, Keepsakes, Lore, Paint, Quests, StationPanel, applyCraft, recipeLabel } from './Stations';
 import { Comms } from './Comms';
-import { ChevronsUp, FlaskConical, Hand, Heart, Lock, X } from 'lucide-react';
+import { ChevronsUp, FlaskConical, Hand, Heart, Lock, Map as MapIcon, X } from 'lucide-react';
 import { ToolArt } from './ToolArt';
+import { MapPanel } from './MapPanel';
+import { Tour, tourSeen } from './Tour';
+import { activity } from '../data/activities';
+import { MOMENTS } from '../world/cutscene';
+import { dayKey } from '../data/craftingRegistry';
 
 const DEBUG = new URLSearchParams(location.search).has('debug');
+const NOTOUR = new URLSearchParams(location.search).has('awake');
+/** what the action button says when you hold a tool but nothing is in reach yet */
+const VERB: Record<string, string> = { hatchet: 'Chop', pickaxe: 'Mine', sickle: 'Harvest', net: 'Catch', rod: 'Find water', can: 'Water', hammer: 'Build', brush: 'Paint' };
 type PanelS = { id: string; data?: any };
 interface CT { n: string; r: Recipe; mine: boolean; until: number; myTap: boolean; theirTap: boolean; result?: 'ok' | 'fail' }
 
@@ -37,6 +45,8 @@ export function World({ openDrawer }: { openDrawer: (id: string) => void }) {
   const [hud, setHud] = useState<HudState | null>(null);
   const [panel, setPanel] = useState<PanelS | null>(null);
   const [inv, setInv] = useState(false), [wheel, setWheel] = useState<{ x: number; y: number } | null>(null);
+  const [map, setMap] = useState(false), [tour, setTour] = useState<'world' | 'bar' | null>(() => (NOTOUR || tourSeen(me, 'world') ? null : 'world'));
+  useEffect(() => { if (inv && !NOTOUR && !tourSeen(me, 'bar')) setTour('bar'); }, [inv, me]);
   const w = world ?? {};
   const wRef = useRef(w); wRef.current = w;
   const meRef = useRef(states[me]); meRef.current = states[me];
@@ -85,7 +95,7 @@ export function World({ openDrawer }: { openDrawer: (id: string) => void }) {
       if (ct.r.station === 'hearth') setCooking({ r: ct.r, tog: true });
       else if (applyCraft(worldPath, wRef.current, ct.r, me, true)) {
         sound('anvil'); sound('sparkle', { delay: 0.2 }); sound('unlock', { delay: 0.4 });
-        toast(`💞 ${recipeLabel(ct.r).name} — crafted together!`, 'Engraved: “Crafted Together by Shaurya & Arushi ✨” (25% off)');
+        toast(`💞 ${recipeLabel(ct.r).name} — crafted together!`, `Engraved: “Crafted Together by ${bothNames()} ✨” (25% off)`);
       } else toast('Not enough materials');
       return;
     }
@@ -120,7 +130,16 @@ export function World({ openDrawer }: { openDrawer: (id: string) => void }) {
           setPanel({ id, data }); if (id !== 'lore') sound('open');
         },
         onPartnerAct, onHeld: (h) => { const i = barRef.current.indexOf(h); setSel(i); },
-        toast, onCouple: (kind, from) => { if (from === me) patch(worldPath, {}, { [`stats.${kind}`]: 1 }); buzz(kind === 'kiss' ? [30, 50, 30] : 'medium'); },
+        toast, onCouple: (kind, from) => { if (from === me) {
+            const a = activity(kind), first = a && !wRef.current.acts?.[dayKey()]?.[kind];
+            patch(worldPath, first ? { [`acts.${dayKey()}.${kind}`]: true } : {}, { [`stats.${kind}`]: 1 });
+            if (a) setTimeout(() => {                                // rewards arrive when the scene is over
+              const inc: Record<string, number> = {}; for (const [k, n] of Object.entries(a.gives ?? {})) inc[`inv.${k}`] = n!; if (first) inc['inv.star'] = 1;
+              patch(worldPath, {}, inc); if (kind === 'picnic') setMe({ energy: 100 });
+              const got = Object.entries(a.gives ?? {}).map(([k, n]) => `${item(k).icon} ${n}`).join('  ');
+              if (got || first) toast(`${a.icon} ${a.name}`, `${got}${got && first ? ' · ' : ''}${first ? 'First time today: +1 Love Star' : ''}`);
+            }, (MOMENTS[kind].secs + 2) * 1000);
+          } buzz(kind === 'kiss' ? [30, 50, 30] : 'medium'); },
       });
       eng.current = e; setEngS(e);
       e.setHeld(barRef.current[0] || 'none');
@@ -133,7 +152,8 @@ export function World({ openDrawer }: { openDrawer: (id: string) => void }) {
 
   // keyboard: 1-7 hotbar, I inventory
   useEffect(() => {
-    const k = (e: KeyboardEvent) => { if (e.target instanceof HTMLInputElement) return; const n = Number(e.key); if (n >= 1 && n <= 7) choose(n - 1); if (e.key.toLowerCase() === 'i') setInv((v) => !v); };
+    const k = (e: KeyboardEvent) => { if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return; const n = Number(e.key); if (n >= 1 && n <= 7) choose(n - 1); const q = e.key.toLowerCase(); if (q === 'i' || q === 'tab') { e.preventDefault(); setInv((v) => !v); } if (q === 'm') setMap((v) => !v);
+      if (q === 'q') document.querySelector<HTMLButtonElement>('.emote')?.click(); if (q === 'escape') { setInv(false); setMap(false); setPanel(null); setCooking(null); setWheel(null); } };
     window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k);
   });
 
@@ -192,19 +212,22 @@ export function World({ openDrawer }: { openDrawer: (id: string) => void }) {
           <span>Solo test, {PEOPLE[partner].name} is a bot</span>
           <button className="pill" onClick={() => {
             patch(worldPath, { 'tools.hatchet': true, 'tools.pickaxe': true, 'tools.sickle': true, 'tools.can': true, 'tools.net': true, 'tools.rod': true, 'tools.hammer': true, 'tools.brush': true },
-              Object.fromEntries(['wood', 'stone', 'crystal', 'flower', 'fish', 'bug', 'roseOre', 'sakuraWood', 'silk', 'pinkQuartz', 'nectar', 'azureWood', 'sap', 'moss', 'moonstone', 'shard', 'skyQuartz', 'cotton', 'clay', 'seaGlass', 'pearl', 'driftwood', 'sand', 'roseIngot', 'brick', 'sunGlass', 'gem', 'star', 'mochi', 'tart', 'cocoaRose', 'lantern', 'rug', 'plushMochi'].map((k) => [`inv.${k}`, ['gem', 'star'].includes(k) ? 30 : ['mochi', 'tart', 'cocoaRose', 'lantern', 'rug', 'plushMochi'].includes(k) ? 3 : 120])));
+              Object.fromEntries(['wood', 'stone', 'crystal', 'flower', 'fish', 'bug', 'roseOre', 'sakuraWood', 'silk', 'pinkQuartz', 'nectar', 'azureWood', 'sap', 'moss', 'moonstone', 'shard', 'skyQuartz', 'cotton', 'clay', 'seaGlass', 'pearl', 'driftwood', 'sand', 'mapleWood', 'pumpkin', 'amberGem', 'pineWood', 'iceCrystal', 'frostBerry', 'bouquet', 'roseIngot', 'brick', 'sunGlass', 'gem', 'star', 'mochi', 'tart', 'cocoaRose', 'lantern', 'rug', 'plushMochi'].map((k) => [`inv.${k}`, ['gem', 'star'].includes(k) ? 30 : ['mochi', 'tart', 'cocoaRose', 'lantern', 'rug', 'plushMochi'].includes(k) ? 3 : 120])));
             toast('🎁 Test kit added', 'Every tool + plenty of every material');
           }}><FlaskConical size={16} /> Test kit</button>
         </div>
       )}
+      <button className="hud mapbtn" aria-label="Map" onClick={() => { setMap(true); sound('open'); }}><MapIcon size={22} /><kbd className="keyhint">M</kbd></button>
+      <AnimatePresence>{map && <MapPanel key="map" eng={eng.current} me={me} partner={partner} close={() => { setMap(false); sound('close'); }} />}</AnimatePresence>
+      {tour && hud && <Tour key={tour} id={tour} me={me} onDone={() => setTour(null)} />}
       <EmoteButton love={love} near={!!hud?.near} holding={!!hud?.holding} partner={partner} onAct={(k) => eng.current?.couple(k, k === 'whisper' ? WHISPERS[Math.floor(Math.random() * WHISPERS.length)] : '')} />
       <Joystick onMove={(x, y) => eng.current?.setJoy(x, y)} />
       <Hotbar bar={bar} sel={sel} w={w} onSelect={choose} onOpen={() => setInv(true)} onWheel={(x, y) => setWheel({ x, y })} />
       <Comms eng={engS} base={base} me={me} partner={partner} toast={toast} />
       <div className="hud acts">
-        <motion.button className="round jumpbtn" whileTap={{ scale: 0.85 }} aria-label="Jump" onPointerDown={() => eng.current?.jump()}><ChevronsUp size={28} /></motion.button>
+        <motion.button className="round jumpbtn" whileTap={{ scale: 0.85 }} aria-label="Jump" onPointerDown={() => eng.current?.jump()}><ChevronsUp size={28} /><kbd className="keyhint">Space</kbd></motion.button>
         <motion.button className={'round ctxbtn' + (hud?.ctx ? '' : ' off')} whileTap={{ scale: 0.88 }} onPointerDown={() => { eng.current?.interact(); buzz('light'); }}>
-          <b style={{ filter: hud?.ctx?.tint }}><CtxIcon ctx={hud?.ctx} w={w} /></b><span>{hud?.ctx?.label ?? 'Explore'}</span>
+          <b style={{ filter: hud?.ctx?.tint }}><CtxIcon ctx={hud?.ctx} w={w} held={hud?.held} /></b><span>{hud?.ctx?.label ?? VERB[hud?.held ?? ''] ?? 'Explore'}</span><kbd className="keyhint">E</kbd>
         </motion.button>
       </div>
       {wheel && <ToolWheel at={wheel} w={w} onPick={(id) => holdItem(id === 'none' ? '' : id)} onClose={() => setWheel(null)} />}
@@ -213,7 +236,7 @@ export function World({ openDrawer }: { openDrawer: (id: string) => void }) {
           onHold={holdItem} onEat={(id) => eng.current?.eat(id)} onGift={(id) => { if (!hud?.partnerScene || hud.partnerScene !== hud.scene) { toast(`Find ${PEOPLE[partner].name} first`, 'Gift parcels fly to them when you are in the same place'); return; } eng.current?.gift(id); }} />}
       </AnimatePresence>
       <AnimatePresence>{panel && <Panel key={panel.id + (panel.data ?? '')} p={panel} w={w} path={worldPath} close={close} me={me} partner={partner} near={!!hud?.near}
-        onTogether={startTogether} onCook={(r, tog) => setCooking({ r, tog })} setPanel={setPanel} setVinyl={setVinyl} />}</AnimatePresence>
+        onTogether={startTogether} onSleep={() => { setPanel(null); eng.current?.sleep(); }} onCook={(r, tog) => setCooking({ r, tog })} setPanel={setPanel} setVinyl={setVinyl} />}</AnimatePresence>
       <AnimatePresence>
         {cooking && (
           <>
@@ -250,7 +273,8 @@ export function World({ openDrawer }: { openDrawer: (id: string) => void }) {
 const SLOTSLAST = 6;
 
 /** the action button's picture: a hand when idle, a lock when a tool is missing, the real tool when one is used */
-function CtxIcon({ ctx, w }: { ctx?: HudState['ctx']; w: WorldDoc }) {
+function CtxIcon({ ctx, w, held }: { ctx?: HudState['ctx']; w: WorldDoc; held?: string }) {
+  if (!ctx && held && VERB[held]) return <ToolArt id={held as (typeof TOOL_ORDER)[number]} tier={w.tiers?.[held as (typeof TOOL_ORDER)[number]] ?? 0} size={40} />;
   if (!ctx) return <Hand size={30} />;
   if (ctx.locked) return <Lock size={28} />;
   const t = TOOL_ORDER.find((k) => TOOLS[k].icon === ctx.icon);
@@ -280,7 +304,8 @@ function Joystick({ onMove }: { onMove: (x: number, y: number) => void }) {
 }
 
 /* ------------------------- panels ------------------------- */
-function Panel({ p, w, path, close, me, partner, near, onTogether, onCook, setPanel, setVinyl }: {
+function Panel({ p, w, path, close, me, partner, near, onTogether, onCook, setPanel, setVinyl, onSleep }: {
+  onSleep: () => void;
   p: PanelS; w: WorldDoc; path: string; close: () => void; me: Who; partner: Who; near: boolean;
   onTogether: (r: Recipe) => void; onCook: (r: Recipe, tog: boolean) => void; setPanel: (p: PanelS | null) => void; setVinyl: (z: Zone | null) => void;
 }) {
@@ -288,6 +313,14 @@ function Panel({ p, w, path, close, me, partner, near, onTogether, onCook, setPa
   const inv = w.inv ?? {};
   const body = (() => {
     switch (p.id) {
+      case 'bed': return (
+        <div className="col">
+          <h2>Bedtime</h2>
+          <div className="small muted">Sleeping moves the world to morning for both of you and fills your energy.</div>
+          <Tap className="btn" onClick={onSleep}>Sleep until morning</Tap>
+          <Tap className="btn ghost" onClick={close}>Not tired yet</Tap>
+        </div>
+      );
       case 'build': return <Build w={w} path={path} close={close} pre={p.data} />;
       case 'station': return <StationPanel station={p.data as Station} w={w} path={path} me={me} partner={partner} partnerNear={near} toast={toast}
         onTogether={(r) => { onTogether(r); }} onBuild={(t) => setPanel({ id: 'build', data: t })} onCook={(r, tog) => { close(); onCook(r, tog); }} />;
@@ -472,7 +505,7 @@ function Stars({ close, path }: { close: () => void; path: string }) {
 
 function Movie({ close }: { close: () => void }) {
   const { send, states } = useVelvet();
-  const pics = useMemo(() => [...Object.values(MOOD_PHOTOS.arushi).flat(), ...Object.values(MOOD_PHOTOS.shaurya).flat(), states.shaurya.cutout, states.arushi.cutout].filter(Boolean) as string[], []); // eslint-disable-line
+  const pics = useMemo(() => [...(import.meta.env.VITE_PHOTOS === '1' ? [...Object.values(MOOD_PHOTOS.arushi).flat(), ...Object.values(MOOD_PHOTOS.shaurya).flat()] : []), states.shaurya.cutout, states.arushi.cutout].filter(Boolean) as string[], []); // eslint-disable-line
   const [i, setI] = useState(0);
   useEffect(() => { send('world', 'started a movie night in the mini-cinema 🎬'); const t = setInterval(() => setI((x) => x + 1), 3200); return () => clearInterval(t); }, []); // eslint-disable-line
   return (

@@ -20,6 +20,10 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(UpdaterPlugin.class);   // in-app updates from GitHub Releases
         super.onCreate(savedInstanceState);
         UsPoller.schedule(this);
+        // the main screen's Quit button
+        getBridge().getWebView().addJavascriptInterface(new Object() {
+            @android.webkit.JavascriptInterface public void quit() { runOnUiThread(MainActivity.this::finishAndRemoveTask); }
+        }, "UsApp");
         immersive();
     }
 

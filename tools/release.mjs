@@ -24,9 +24,11 @@ const JAVA_HOME = process.env.JAVA_HOME_US || 'C:/Program Files/Unity/Hub/Editor
 execSync(process.platform === 'win32' ? '.\\gradlew.bat assembleRelease -q' : './gradlew assembleRelease -q', { stdio: 'inherit', cwd: new URL('../android', import.meta.url), env: { ...process.env, US_BUILD: String(build), US_APP_ID: '', JAVA_HOME } });
 fs.mkdirSync(new URL('../release', import.meta.url), { recursive: true });
 fs.copyFileSync(new URL('../android/app/build/outputs/apk/release/app-release.apk', import.meta.url), new URL('../release/us-app.apk', import.meta.url));
+// Windows: installer + portable copy of the same build
+if (!process.argv.includes('--no-pc')) execSync('npm run dist', { stdio: 'inherit', cwd: new URL('../desktop', import.meta.url), env: { ...process.env, CSC_IDENTITY_AUTO_DISCOVERY: 'false' } });
 const mb = (fs.statSync(new URL('../release/us-app.apk', import.meta.url)).size / 1048576).toFixed(1);
 console.log(`\n✓ release/us-app.apk · build ${build} · ${mb} MB`);
 if (dry) { console.log('(dry run: not published)'); process.exit(0); }
 fs.writeFileSync(new URL('../release/notes.md', import.meta.url), notes + '\n');
-sh(`gh release create v${build} release/us-app.apk --title "us!! build ${build}" --notes-file release/notes.md`);
+sh(`gh release create v${build} release/us-app.apk release/pc/us-pc-setup.exe release/pc/us-pc-portable.exe --title "us!! build ${build}" --notes-file release/notes.md`);
 console.log(`\n✓ published v${build}: both phones will offer the update within minutes`);

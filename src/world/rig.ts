@@ -214,6 +214,11 @@ export class Character {
       set3(C.hip, 0, -0.40, -0.02); T[C.spine] = 0.05; set3(C.fL, 0.10, 0.075, 0.33); set3(C.fR, -0.10, 0.075, 0.36); hL = [0.12, 0.50, 0.24]; hR = [-0.12, 0.50, 0.24]; T[C.smile] = 1.2;
     } else if (a === 'cast') {
       const k = ramp(0, 0.3, at), fl = Math.sin(at * 2) * 0.015; hR = [-0.13, 0.93 + fl, 0.30]; hL = mixv(hL, [0.02, 0.86 + fl, 0.22], k); T[C.spine] = 0.05; set3(C.wR, -0.25 + fl, 0, 0);
+    } else if (a === 'give') {                                // hold the flowers out with both hands, then clasp them, pleased
+      const k = ramp(0.1, 0.6, at) * (1 - ramp(2.1, 2.6, at)); hL = mixv(hL, [0.07, 1.0, 0.36], k); hR = mixv(hR, [-0.07, 1.0, 0.36], k); T[C.spine] = 0.10 * k; T[C.head] = 0.08 * k; T[C.smile] = 1.4; T[C.brow] = 0.5; fast(12);
+    } else if (a === 'take') {                                // surprise, take them, bring them up and smell them
+      const k = ramp(1.3, 1.8, at), up = ramp(2.4, 3.0, at); hL = mixv(mixv(hL, [0.06, 1.0, 0.34], k), [0.06, 1.12, 0.22], up); hR = mixv(mixv(hR, [-0.06, 1.0, 0.34], k), [-0.06, 1.08, 0.22], up);
+      T[C.head] = 0.16 * up; T[C.eye] = up > 0.5 ? 0 : 1; T[C.smile] = 1 + 0.5 * k; T[C.brow] = ramp(0.4, 0.8, at); fast(12);
     } else if (a === 'eat') {
       const k = ramp(0, 0.25, at) * (1 - ramp(0.6, 0.85, at)); hR = mixv(hR, this.onHead([-0.02, 1.26, 0.22]), k); T[C.smile] = 0.7 + Math.abs(Math.sin(at * 12)) * 0.6; T[C.eye] = at > 0.35 ? 0 : 1; fast(20);
     }

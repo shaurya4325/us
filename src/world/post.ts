@@ -91,13 +91,15 @@ const LensPass = () => new THREE.ShaderMaterial({
       gl_FragColor.rgb += (rand(vUv) - 0.5) / 255.0;                                      // hides banding in soft skies
     }`,
 });
-export type GradeName = 'prairie' | 'sakura' | 'azure' | 'cliffs' | 'lagoon' | 'home' | 'night';
+export type GradeName = 'prairie' | 'sakura' | 'azure' | 'cliffs' | 'lagoon' | 'amber' | 'frost' | 'home' | 'night';
 const GRADES: Record<GradeName, { lift: number[]; gamma: number[]; gain: number[]; sat: number; tint: number[] }> = {
   prairie: { lift: [0.004, 0.003, 0.006], gamma: [1.02, 1.02, 1.0], gain: [1.04, 1.03, 0.99], sat: 1.1, tint: [1.02, 1.0, 0.98] },
   sakura: { lift: [0.012, 0.004, 0.009], gamma: [1.03, 1.0, 1.01], gain: [1.05, 1.0, 1.02], sat: 1.07, tint: [1.04, 0.98, 1.0] },
   azure: { lift: [0.0, 0.004, 0.014], gamma: [0.98, 1.0, 1.05], gain: [0.98, 1.02, 1.08], sat: 1.14, tint: [0.96, 1.0, 1.05] },
   cliffs: { lift: [0.01, 0.005, 0.014], gamma: [1.02, 1.0, 1.03], gain: [1.05, 1.02, 1.02], sat: 1.06, tint: [1.02, 0.99, 1.03] },
   lagoon: { lift: [0.0, 0.006, 0.009], gamma: [1.0, 1.03, 1.03], gain: [0.94, 0.96, 0.97], sat: 1.14, tint: [0.99, 1.01, 1.02] },
+  amber: { lift: [0.012, 0.005, 0.0], gamma: [1.03, 1.0, 0.97], gain: [1.05, 1.0, 0.93], sat: 1.12, tint: [1.03, 1.0, 0.96] },
+  frost: { lift: [0.004, 0.006, 0.014], gamma: [1.0, 1.01, 1.04], gain: [0.93, 0.96, 1.02], sat: 1.02, tint: [0.98, 1.0, 1.04] },
   home: { lift: [0.01, 0.004, 0.002], gamma: [1.03, 1.0, 0.98], gain: [1.06, 1.0, 0.95], sat: 1.06, tint: [1.04, 1.0, 0.95] },
   night: { lift: [0.0, 0.0, 0.012], gamma: [0.97, 0.98, 1.05], gain: [0.88, 0.9, 1.0], sat: 0.94, tint: [0.92, 0.95, 1.06] },
 };

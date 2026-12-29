@@ -6,6 +6,7 @@ import {
   BIOMES, BIOME_IDS, FOOTBRIDGES, KNOLL, LAGOON, POND, PLOT, SHRINE, SKY, STREAM, TIDE_POOLS, WATER,
   biomeAt, heightAt, landInfo, sampleTerrain, waterAt, type BiomeId,
 } from '../data/biomes';
+import { ACTIVITIES } from '../data/activities';
 import { Kit, LIGHT, basic, cloudMat, driftField, inject, mat, pbr, petalTex, rand, seeThrough, softDot, waterMaterial, windy } from './gfx';
 import { Q } from './quality';
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
@@ -137,7 +138,7 @@ export function fastHeight(x: number, z: number) {
 function grassField() {
   if (FIELD) return FIELD;
   const W = Math.round(FW / FRES), Hh = Math.round(FH / FRES), d = new Uint8Array(W * Hh * 4);
-  const dens: Record<BiomeId, number> = { prairie: 0.62, sakura: 0.48, azure: 0.48, cliffs: 0.42, lagoon: 0.16 };
+  const dens: Record<BiomeId, number> = { prairie: 0.62, sakura: 0.48, azure: 0.48, cliffs: 0.42, lagoon: 0.16, amber: 0.5, frost: 0.12 };
   for (let j = 0; j < Hh; j++) for (let i = 0; i < W; i++) {
     const x = FX0 + (i + 0.5) * FRES, z = FZ0 + (j + 0.5) * FRES, o = (j * W + i) * 4;
     const t = sampleTerrain(x, z);
@@ -148,7 +149,7 @@ function grassField() {
     if (best === 'sakura' && (Math.abs(z - STREAM.z(x)) < 2.6 || Math.hypot(x - SHRINE.x, z - SHRINE.z) < SHRINE.r + 1)) k = 0;
     if (best === 'lagoon' && (t.h < 0.3 || Math.hypot(x - LAGOON.x, z - LAGOON.z) < LAGOON.r + 2.5)) k = 0;
     const hq = Math.round(THREE.MathUtils.clamp((t.h + 8) / 20, 0, 1) * 65535);
-    d[o] = hq >> 8; d[o + 1] = hq & 255; d[o + 2] = Math.round(k * 255); d[o + 3] = BIOME_IDS.indexOf(best) * 50;
+    d[o] = hq >> 8; d[o + 1] = hq & 255; d[o + 2] = Math.round(k * 255); d[o + 3] = BIOME_IDS.indexOf(best) * 36;
   }
   FW_ = W; FH_ = Hh; FD = d;
   FIELD = new THREE.DataTexture(d, W, Hh, THREE.RGBAFormat); FIELD.magFilter = FIELD.minFilter = THREE.NearestFilter; FIELD.needsUpdate = true;
@@ -182,7 +183,7 @@ export class BiomeStreamer {
     }
     this.buildGrass(scene);
     for (const id of BIOME_IDS) { const g = new THREE.Group(); g.name = id; this.groups[id] = g; scene.add(g); }
-    this.dressPrairie(); this.dressSakura(); this.dressAzure(); this.dressCliffs(); this.dressLagoon();
+    this.dressPrairie(); this.dressSakura(); this.dressAzure(); this.dressCliffs(); this.dressLagoon(); this.dressAmber(); this.dressFrost();
     for (const id of BIOME_IDS) this.buildClouds(id);
     this.update(0, 0, 0);
     for (const id of BIOME_IDS) BiomeStreamer.bound(this.groups[id], id);
@@ -217,7 +218,7 @@ export class BiomeStreamer {
     for (const id of BIOME_IDS) { const [h, sat, l] = BIOMES[id].tuft; c.setHSL(h, sat, l); A.push(new THREE.Vector3(c.r, c.g, c.b)); c.setHSL(h + 0.03, sat, l + 0.14); Bc.push(new THREE.Vector3(c.r, c.g, c.b)); }
     const m = inject(pbr('foliage', { roughness: 0.9, side: THREE.DoubleSide }), 'gpugrass', (sh) => {
       Object.assign(sh.uniforms, { uField: { value: F }, uRect: { value: new THREE.Vector4(FX0, FZ0, FW, FH) }, uCenter: this.grassC, uGA: { value: A }, uGB: { value: Bc }, uGT: this.uTime });
-      sh.vertexShader = `uniform sampler2D uField; uniform vec4 uRect; uniform vec2 uCenter; uniform vec3 uGA[5]; uniform vec3 uGB[5]; uniform float uGT;
+      sh.vertexShader = `uniform sampler2D uField; uniform vec4 uRect; uniform vec2 uCenter; uniform vec3 uGA[${BIOME_IDS.length}]; uniform vec3 uGB[${BIOME_IDS.length}]; uniform float uGT;
         float gh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         vec2 gCell; vec4 gF;
 ` + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -233,8 +234,8 @@ export class BiomeStreamer {
           vec3 p = vec3(ca * transformed.x - sa * transformed.z, transformed.y, sa * transformed.x + ca * transformed.z) * sc;
           float sw = sin(uGT * 1.7 + wp.x * 0.6 + wp.y * 0.45) * 0.35 * max(position.y, 0.0) * sc;
           transformed = p + vec3(wp.x + sw, hgt, wp.y + sw * 0.6); }`).replace('#include <color_vertex>', `#include <color_vertex>
-        { int bi = int(gF.a * 255.0 / 50.0 + 0.5); vec3 ga = uGA[0], gb = uGB[0];
-          for (int k = 1; k < 5; k++) if (k == bi) { ga = uGA[k]; gb = uGB[k]; }
+        { int bi = int(gF.a * 255.0 / 36.0 + 0.5); vec3 ga = uGA[0], gb = uGB[0];
+          for (int k = 1; k < ${BIOME_IDS.length}; k++) if (k == bi) { ga = uGA[k]; gb = uGB[k]; }
           vColor.rgb = mix(ga, gb, gh(gCell + 2.3)) * mix(vec3(0.5, 0.56, 0.42), vec3(1.0, 0.99, 0.74), smoothstep(0.0, 0.2, position.y)); }`);
     });
     const mesh = new THREE.Mesh(geo, m); mesh.frustumCulled = false; mesh.renderOrder = 0;
@@ -436,6 +437,7 @@ export class BiomeStreamer {
     const k = new Kit(true);
     for (let i = 0; i < 16; i++) {
       const a = r() * 6.28, d = LAGOON.r + 0.5 + r() * 3, x = LAGOON.x + Math.cos(a) * d, z = LAGOON.z + Math.sin(a) * d, s = 0.25 + r() * 0.35;
+      if (ACTIVITIES.some((q) => Math.hypot(q.x - x, q.z - z) < 2.4)) continue;
       k.add(new THREE.DodecahedronGeometry(s, 1), [0xd8d2de, 0xe8d6dc, 0xc9d6dc][i % 3], x, heightAt(x, z) + s * 0.3, z, r(), r(), 0, 1.3, 0.6, 1);
     }
     const palm = (x: number, z: number, lean: number) => {
@@ -452,6 +454,31 @@ export class BiomeStreamer {
     this.statics('lagoon', k);
   }
 
+  private dressAmber() {
+    const B = BIOMES.amber, r = rand(121), k = new Kit(true);
+    this.flowers('amber', 420, 61, [0xff9a4a, 0xffc94a, 0xd9542f, 0xfff0c8], undefined, 0.1);
+    this.groups.amber.add(driftField(160, this.uTime, { x: B.cx, z: B.cz, r: B.r, y0: 0.4, y1: 6, colors: [0xe8722f, 0xf2b040, 0xc9482c], size: 0.26, speed: 0.7, mode: 0, map: petalTex() } as any));
+    for (let i = 0; i < 12; i++) {                              // mossy logs and stones
+      const x = B.cx + (r() - 0.5) * 28, z = B.cz + (r() - 0.5) * 28; if (landInfo(x, z).L < 2 || biomeAt(x, z)[0] !== 'amber') continue;
+      const y = heightAt(x, z);
+      if (i % 3) k.add(new THREE.DodecahedronGeometry(0.3 + r() * 0.3, 1), 0xb8a894, x, y + 0.12, z, r(), r(), 0, 1.3, 0.7, 1);
+      else k.add(new THREE.CylinderGeometry(0.2, 0.24, 1.7, 9), 0x8a5f42, x, y + 0.18, z, 0, r() * 6, Math.PI / 2);
+    }
+    this.statics('amber', k);
+  }
+
+  private dressFrost() {
+    const B = BIOMES.frost, r = rand(131), k = new Kit(true), g = new Kit(false, true);
+    this.groups.frost.add(driftField(260, this.uTime, { x: B.cx, z: B.cz, r: B.r + 2, y0: 0.3, y1: 7, colors: [0xffffff, 0xeaf4ff], size: 0.17, speed: 0.8, mode: 0 } as any));
+    for (let i = 0; i < 16; i++) {                              // drifts and small ice spires
+      const x = B.cx + (r() - 0.5) * 30, z = B.cz + (r() - 0.5) * 30; if (landInfo(x, z).L < 2 || biomeAt(x, z)[0] !== 'frost') continue;
+      const y = heightAt(x, z);
+      if (i % 4) k.ball(0.7 + r() * 0.7, 0xf6fbff, x, y - 0.05, z, 1.4, 0.32, 1.1, 2);
+      else g.add(new THREE.OctahedronGeometry(0.3, 0), 0xbfe4ff, x, y + 0.45, z, 0, r() * 3, 0.15, 0.7, 2.2, 0.7);
+    }
+    this.statics('frost', k, g);
+  }
+
   /** cloud sea: puffs along each biome's shore, below the cliffs */
   private buildClouds(id: BiomeId) {
     const B = BIOMES[id], r = rand(91 + id.length * 13), base: Bob['base'] = [];
@@ -463,7 +490,10 @@ export class BiomeStreamer {
       if (d >= R0 + 22) continue;
       const far = d + 0.5 + r() * 6, x = B.cx + dx * far, z = B.cz + dz * far;
       if (landInfo(x, z).L > -1.5) continue;                       // a land bridge continues here
-      base.push({ x, y: (id === 'cliffs' ? 1.5 : -2.6) + r() * 2.2, z, s: 1.6 + r() * 2.6, p: r() * 6 });
+      // keep every cloud under the line of sight from the fixed camera to any land behind it
+      const s = 1.6 + r() * 2.6; let y = (id === 'cliffs' ? 1.5 : -2.6) + r() * 2.2;
+      for (let k = 1; k <= 16; k += 1.5) for (const o of [-s, 0, s]) { const lx = x - k + o * 0.7, lz = z - k - o * 0.7; if (landInfo(lx, lz).L > -0.3) y = Math.min(y, heightAt(lx, lz) + k * 1.286 - s * 1.7); }
+      base.push({ x, y, z, s, p: r() * 6 });
     }
     if (id === 'cliffs') for (let i = 0; i < 22; i++) { const a = (i / 22) * 6.28; base.push({ x: SKY.x + Math.cos(a) * (SKY.r + 2 + r() * 3), y: 1 + r() * 2.5, z: SKY.z + Math.sin(a) * (SKY.r + 2 + r() * 3), s: 1.5 + r() * 2, p: r() * 6 }); }
     const mesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 2), cloudMat(), Math.max(1, base.length));

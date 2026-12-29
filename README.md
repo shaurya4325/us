@@ -1,20 +1,33 @@
 # us!!
 
-A 2.5D isometric co-op world for Shaurya and Arushi. The 3D world opens **only while both phones are in the app**. When one of you is alone, the app shows the Waiting Gate, the Summon button and the five care drawers.
+A 2.5D isometric co-op world for Shaurya and Arushi, on Android and Windows. The app opens on a main screen (Play, Settings, Quit). The 3D world opens **only once both players have pressed Play**; until then you see the waiting room and the care drawers.
 
-The world is a pastel archipelago of five biomes joined by land bridges:
+The world is a pastel archipelago of seven biomes joined by land bridges:
 - the Sunlit Prairie Homestead in the centre;
 - the Sakura Wind-Blossom Grove to the east;
 - the Azure Whisper Woods to the west;
 - the Cloud-Reach Starlight Cliffs to the north;
-- the Crystal Dew Lagoon to the south.
+- the Crystal Dew Lagoon to the south;
+- the Amber Maple Hollow to the south-east;
+- the Frostpine Hollow to the north-west.
 
 Around the world you'll find:
 - ruins sealed by twin runes, Two-Key chests, giant co-op nodes, twin braziers and a light-beam bridge;
 - a homestead camp with a Crafting Table, Furnace, Anvil, Loom, Hearth and Keepsake Chest;
 - a Minecraft-style hotbar, with a rose button to open the shared pouch and hold-a-slot for the tool wheel;
 - an emote button for the couple actions;
-- daily co-op quests that pay Love Stars.
+- daily co-op quests that pay Love Stars;
+- eight things to do together (sunset, picnic, stargazing, fishing, lanterns, campfire, leaf fight, snowman), all pinned on the map;
+- swimming, bouquets from the wildflower meadow, and a bed that skips to morning.
+
+| Key (PC) | Does |
+|---|---|
+| WASD / arrows | Move |
+| Space | Jump |
+| E | The big action button |
+| 1-7 | Hold a bar slot |
+| I, M, Q, Esc | Pouch, map, emotes, close |
+| F11 | Full screen (Windows app) |
 
 ## Run and test
 
@@ -26,6 +39,7 @@ node tools/test-all.mjs out/          # full two-phone sweep (53 checks): gather
                                       # interior object, couple actions, drawers, mood/poke sync, disconnect
 node tools/test-expansion.mjs out/    # solo sweep (41 checks + screenshots): every biome & ruin, draw calls < 80, hotbar,
                                       # inventory, tool wheel, emotes, stations, runes, chests, giants, bridges, gifts
+node tools/test-v10.mjs out/ ui       # main screen, tutorials, map, sleep  (also: world, or: acts medium a / acts medium b)
 node tools/test-coop.mjs out/         # shorter two-phone run: gate → countdown → world → build → interior → disconnect
 node tools/test-ui.mjs out/           # drawers, Creator Studio → update modal, QR page
 node tools/test-graphics.mjs out/ low # every biome on one graphics level (low, medium or high)
@@ -56,11 +70,25 @@ The build uses the Android SDK that ships with Unity (`android/local.properties`
 
 **Keep `android/release.keystore`.** Its password is in `android/keystore.properties`. Git ignores both files, so back them up together. Updates only install over the old app when they are signed with this same key.
 
+## Build the Windows app
+
+```bash
+npm run build && cd desktop && npm install && node node_modules/electron/install.js && npm run dist
+# -> release/pc/us-pc-setup.exe (installer) and us-pc-portable.exe (no install)
+```
+
+`tools/release.mjs` builds and publishes both the APK and the Windows files (`--no-pc` skips Windows). The exe is not code-signed, so Windows SmartScreen warns the first time.
+
+Personal photos in `public/photos/` are left out of every build unless you build with `VITE_PHOTOS=1`.
+
 ## Where things live
 
 | What | Where |
 |---|---|
 | Items, tools, tool tiers | `src/data/items.ts` |
+| Shared activities and their places | `src/data/activities.ts` |
+| Map, tutorials (pictures: `tools/shoot-tutorial.mjs`) | `src/ui/MapPanel.tsx`, `src/ui/Tour.tsx` |
+| Windows app | `desktop/` |
 | Biomes, terrain maths, landmarks, bridges | `src/data/biomes.ts` |
 | Recipes, anvil tiers, daily quests, Love Star shop, lore | `src/data/craftingRegistry.ts` |
 | Rooms, pets, whispers, paint swatches | `src/world/catalog.ts` |

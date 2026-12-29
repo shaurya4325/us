@@ -3,7 +3,7 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import { useCallback, useEffect, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
-import { MAIN_APP, Updater, installedBuild, latestRelease, type Release } from '../lib/updater';
+import { MAIN_APP, PC_APP, Updater, installedBuild, latestRelease, type Release } from '../lib/updater';
 import { Ico } from './icons';
 
 type Step = 'offer' | 'downloading' | 'ready' | 'permission' | 'error';
@@ -14,7 +14,7 @@ export function AutoUpdate() {
   const [step, setStep] = useState<Step>('offer'), [pct, setPct] = useState(0), [err, setErr] = useState('');
   const check = useCallback(async () => {
     const me = await installedBuild();
-    if (me.pkg !== MAIN_APP && me.pkg !== 'web') return;                   // the solo test copy never self-updates
+    if (me.pkg !== MAIN_APP && me.pkg !== 'web' && me.pkg !== 'pc') return;                   // the solo test copy never self-updates
     if (me.pkg === 'web' && !new URLSearchParams(location.search).has('updtest')) return;
     setMine(me.build);
     const r = await latestRelease();
@@ -33,6 +33,7 @@ export function AutoUpdate() {
   const later = () => { if (rel) try { localStorage.setItem(SNOOZE, JSON.stringify({ tag: rel.tag, until: Date.now() + 4 * 3600_000 })); } catch { /* */ } setRel(null); };
   const update = async () => {
     if (!rel) return;
+    if (PC_APP) { window.open(rel.url); setStep('ready'); return; }          // the browser downloads the new installer
     if (!Capacitor.isNativePlatform()) { location.href = rel.url; return; }
     setStep('downloading'); setPct(0); setErr('');
     const h = await Updater.addListener('progress', (p) => setPct(p.pct));
@@ -66,12 +67,13 @@ export function AutoUpdate() {
               <div className="upd-bar" role="progressbar" aria-valuenow={Math.max(0, pct)} aria-valuemin={0} aria-valuemax={100}><i style={{ width: `${Math.max(3, pct)}%` }} /><span>{pct >= 0 ? `Downloading… ${pct}%` : 'Downloading…'}</span></div>
             )}
             {step === 'permission' && <p className="upd-hint">Android needs your OK once: switch on <b>Allow from this source</b> for us!!, then come back here.</p>}
-            {step === 'ready' && <p className="upd-hint">Tap <b>Update</b> on the next screen. Your progress stays exactly where it is.</p>}
+            {step === 'ready' && PC_APP && <p className="upd-hint">When the download finishes, quit us!! and open <b>us-pc-setup.exe</b>.</p>}
+            {step === 'ready' && !PC_APP && <p className="upd-hint">Tap <b>Update</b> on the next screen. Your progress stays exactly where it is.</p>}
             {step === 'error' && <p className="upd-hint err">The download stopped ({err}). Check the internet and try again.</p>}
             <div className="upd-actions">
               {step !== 'downloading' && <button className="upd-later" onClick={later}>Later</button>}
               {(step === 'offer' || step === 'error') && <button className="cta" onClick={update}><Ico name="heart" />Update now</button>}
-              {(step === 'ready' || step === 'permission') && <button className="cta" onClick={install}>Install</button>}
+              {!PC_APP && (step === 'ready' || step === 'permission') && <button className="cta" onClick={install}>Install</button>}
             </div>
           </motion.section>
         </motion.div>

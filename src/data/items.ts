@@ -36,6 +36,14 @@ export const ITEMS = {
   pearl: { name: 'Pearl Shell', icon: '🦪', cat: 'res', biome: 'lagoon' },
   driftwood: { name: 'Driftwood', icon: '🪵', cat: 'res', tint: 'grayscale(.75) brightness(1.25)', biome: 'lagoon' },
   sand: { name: 'Blush Sand', icon: '🏜️', cat: 'res', biome: 'lagoon' },
+  // Amber Maple Hollow
+  mapleWood: { name: 'Maple Wood', icon: '🪵', cat: 'res', tint: 'hue-rotate(-18deg) saturate(2) brightness(1.05)', biome: 'amber' },
+  pumpkin: { name: 'Pumpkin', icon: '🎃', cat: 'res', biome: 'amber' },
+  amberGem: { name: 'Amber', icon: '🔶', cat: 'res', biome: 'amber' },
+  // Frostpine Hollow
+  pineWood: { name: 'Frostpine Wood', icon: '🪵', cat: 'res', tint: 'saturate(.6) brightness(.85)', biome: 'frost' },
+  iceCrystal: { name: 'Ice Crystal', icon: '❄️', cat: 'res', biome: 'frost' },
+  frostBerry: { name: 'Frostberries', icon: '🫐', cat: 'res', biome: 'frost' },
   // furnace & kiln
   roseIngot: { name: 'Rose-Gold Ingot', icon: '🧈', cat: 'mat', tint: 'hue-rotate(-30deg) saturate(1.5) brightness(1.05)' },
   brick: { name: 'Rose-Glazed Brick', icon: '🧱', cat: 'mat', tint: 'hue-rotate(-12deg) saturate(.75) brightness(1.25)' },
@@ -49,6 +57,8 @@ export const ITEMS = {
   cocoaRose: { name: 'Rose Hot Cocoa', icon: '🧋', cat: 'treat', buff: 'love', blurb: 'Fills the love meter at once' },
   momos: { name: 'Momos', icon: '🥟', cat: 'treat', buff: 'cozy', blurb: 'Share them: +30 energy' },
   cake: { name: 'Strawberry Cake', icon: '🍰', cat: 'treat', buff: 'cozy', blurb: 'Share it: +30 energy' },
+  pie: { name: 'Pumpkin Pie', icon: '🥧', cat: 'treat', buff: 'cozy', blurb: 'Share it: +30 energy' },
+  berryTea: { name: 'Frostberry Tea', icon: '🫖', cat: 'treat', buff: 'speed', blurb: '+20% speed for 3 minutes' },
   ramen: { name: 'Ramen', icon: '🍜', cat: 'treat', buff: 'speed', blurb: '+20% speed for 3 minutes' },
   // petal loom
   plushMochi: { name: 'Mochi Bunny Plush', icon: '🐰', cat: 'plush' },

@@ -171,7 +171,7 @@ check('Overworld stays under 80 draw calls', odraws < 80, `${odraws} draws`);
 const dockSeen = `getComputedStyle(document.querySelector('.dock-items')).visibility`;
 const folded = await A.eval(dockSeen); await A.eval(`document.querySelector('.dock-toggle').click(); 1`); await sleep(500);
 check('Menu button unfolds our spaces', folded === 'hidden' && (await A.eval(dockSeen)) === 'visible');
-for (const t of ['Us Checkup & Open Heart', 'The Velvet Arcade', 'Cuddle Corner', 'Sunday Safe Space', 'Until We Marry']) {
+for (const t of ['Us Checkup & Open Heart', 'Cuddle Corner', 'Sunday Safe Space', 'Until We Marry']) {
   await A.eval(`document.querySelector('.dock button[title="${t}"]').click(); 1`); await sleep(700);
   const ok = await A.eval('!!document.querySelector(".drawer")');
   check(`Drawer "${t}" opens over the world`, ok);

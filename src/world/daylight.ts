@@ -19,11 +19,16 @@ const K: Key[] = [
 const DAY = 16 * 60;
 const forced = () => { const w = (window as any).__tod; if (typeof w === 'number') return w; const q = new URLSearchParams(location.search).get('tod'); return q === null ? null : parseFloat(q); };
 
+/** what moves the clock: sleeping shifts it for both phones, a scene may borrow its own time */
+export const CLOCK = { shift: 0, scene: null as number | null };
+export const MORNING = 0.1;
+/** how far to move the shared clock so it becomes morning */
+export const untilMorning = () => { const t = (((Date.now() + CLOCK.shift) / 1000) % DAY) / DAY; return ((MORNING - t + 1) % 1) * DAY * 1000; };
 /** the current mood of the light (updated once per frame) */
 export const SKY = { t: 0.3, lamp: 0, mix: 0, haze: 1, env: 0.6, sunI: 3.4, hemiI: 0.9, sun: new THREE.Color(), hemi: new THREE.Color(), ground: new THREE.Color(), tint: [new THREE.Color(), new THREE.Color(), new THREE.Color()], night: 0 };
 const c1 = new THREE.Color();
 export function tickDay() {
-  const f = forced(), t = f ?? ((Date.now() / 1000) % DAY) / DAY;
+  const f = forced(), t = CLOCK.scene ?? f ?? (((Date.now() + CLOCK.shift) / 1000) % DAY) / DAY;
   let i = K.length - 1; while (i > 0 && K[i].t > t) i--;
   const a = K[i], b = K[(i + 1) % K.length], span = (b.t > a.t ? b.t : 1) - a.t; let k = (t - a.t) / span; k = k * k * (3 - 2 * k);
   const L = (x: number, y: number) => x + (y - x) * k, S = SKY;

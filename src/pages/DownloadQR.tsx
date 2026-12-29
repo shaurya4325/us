@@ -22,7 +22,8 @@ export default function DownloadQR() {
             <li>Open it and allow “install unknown apps” when Android asks</li>
             <li>Open <b>us!!</b>, enter our Partner Code, pick who you are</li>
           </ol>
-          <a className="btn" href={url}>Download the APK</a>
+          <a className="btn" href={url}>Download for Android</a>
+          <a className="btn ghost" href={url.replace('us-app.apk', 'us-pc-setup.exe')}>Download for Windows</a>
         </div>
         <div className="dl-code">
           <QRCodeSVG value={url} size={230} fgColor="#3a2330" bgColor="#ffffff" level="M" />

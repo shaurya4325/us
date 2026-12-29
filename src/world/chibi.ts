@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { Kit } from './gfx';
 import type { ToolId } from './catalog';
 
-export type Anim = 'idle' | 'walk' | 'jump' | 'swing' | 'hug' | 'kiss' | 'dance' | 'pat' | 'patted' | 'whisper' | 'listen' | 'hands' | 'sit' | 'swim' | 'wave' | 'cast' | 'eat' | 'caught';
+export type Anim = 'idle' | 'walk' | 'jump' | 'swing' | 'hug' | 'kiss' | 'dance' | 'pat' | 'patted' | 'whisper' | 'listen' | 'hands' | 'sit' | 'swim' | 'wave' | 'cast' | 'eat' | 'caught' | 'give' | 'take';
 
 export const toolGeo = (id: ToolId | 'none', head: number) => {
   const k = new Kit();

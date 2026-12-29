@@ -4,7 +4,8 @@ import * as THREE from 'three';
 import { petMesh, type Anim } from './chibi';
 import { Character } from './rig';
 import { MOMENTS, sample, type Moment } from './cutscene';
-import { Lamps, applyDay, skyEnvironment, tickDay } from './daylight';
+import { CLOCK, Lamps, applyDay, skyEnvironment, tickDay, untilMorning } from './daylight';
+import { activity } from '../data/activities';
 import { Toys } from './toys';
 import { Overworld } from './overworld';
 import { Interior } from './interior';
@@ -19,7 +20,7 @@ import { sound } from './sound';
 import { CoopTasks } from './CoopTasks';
 import { PLACEABLE } from './decor';
 import { dayKey } from '../data/craftingRegistry';
-import { biomeAt, type BiomeId, type Surface } from '../data/biomes';
+import { biomeAt, heightAt, swimAt, type BiomeId, type Surface } from '../data/biomes';
 const biomeOf = (x: number, z: number) => biomeAt(x, z)[0];
 import type { Buff } from '../data/items';
 
@@ -166,7 +167,7 @@ export class Engine implements EngineAPI {
 
   setWorld(w: WorldDoc) {
     const petsChanged = JSON.stringify(w.pets) !== JSON.stringify(this.world.pets), capes = JSON.stringify(w.capes) !== JSON.stringify(this.world.capes);
-    this.world = w; this.cur.setWorld(w, this);
+    this.world = w; CLOCK.shift = w.day?.shift ?? 0; this.cur.setWorld(w, this);
     if (petsChanged) this.syncPets();
     if (capes) this.applyCapes();
   }
@@ -207,7 +208,8 @@ export class Engine implements EngineAPI {
   };
 
   interact() {
-    const c = this.ctx; if (!c || this.fading) return;
+    const c = this.ctx; if (this.fading || this.moment) return;
+    if (!c) { if (this.held() !== 'none') { this.swing(); } return; }   // swinging at nothing still feels right
     if (c.needs && !this.toolFor(c.needs)) { this.toast(`${TOOLS[c.needs].icon} You need the ${TOOLS[c.needs].name}`, 'Craft it at the Crafting Table by the house plot'); return; }
     if (c.minTier && c.tool && this.tier(c.tool) < c.minTier) { this.toast(`${TOOLS[c.tool].icon} Your ${TOOLS[c.tool].name} is too weak`, `Upgrade it to tier ${c.minTier + 1} at the Starlight Anvil`); return; }
     if (c.tool && c.tool !== this.heldId && this.toolFor(c.tool)) { this.heldId = c.tool; this.o.onHeld(c.tool); sound('select', { vol: 0.6 }); }
@@ -255,6 +257,11 @@ export class Engine implements EngineAPI {
   }
   /** wrap an item in a glowing pink parcel that flies to the partner's character */
   gift(id: string) {
+    if (id === 'bouquet' && (this.world.inv?.bouquet ?? 0) > 0 && this.partnerAt.here && Math.hypot(this.pPos.x - this.player.x, this.pPos.z - this.player.z) < 6) {
+      this.patch({}, { 'inv.bouquet': -1, 'stats.gift': 1, 'stats.bouquet': 1, ...this.quest('gift') }); this.love = 1; this.couple('bouquet');
+      if ((this.world.inv?.bouquet ?? 0) <= 1 && this.heldId === id) { this.heldId = 'none'; this.o.onHeld('none'); }
+      return;
+    }
     if ((this.world.inv?.[id] ?? 0) < 1 || !GIFTABLE(id)) return;
     this.patch({}, { [`inv.${id}`]: -1, [`giftbox.${this.partner}.${id}`]: 1, 'stats.gift': 1, ...this.quest('gift') });
     this.net.act({ k: 'gift', t: Date.now(), d: { item: id } });
@@ -281,14 +288,54 @@ export class Engine implements EngineAPI {
   private startMoment(kind: string, from: Who) {
     const P = this.player, spec = MOMENTS[kind] ?? MOMENTS.hands, now = this.t * 1000;
     // side by side across the screen (Shaurya left, Arushi right on both phones), facing each other
-    const side = this.me === 'shaurya' ? 1 : -1, dx = Math.cos(YAW) * side, dz = -Math.sin(YAW) * side, face = kind === 'hands';
-    this.moment = { kind, from, spec, phase: 'go', start: now, until: now + 1500 + spec.secs * 1000, mx: (P.x + this.pPos.x) / 2, mz: (P.z + this.pPos.z) / 2, my: P.y, dx, dz,
-      yaw: face ? YAW : Math.atan2(dx, dz), pyaw: face ? YAW : Math.atan2(-dx, -dz), beat: 0 };
+    const side = this.me === 'shaurya' ? 1 : -1, place = activity(kind), F = place ? place.face : YAW, dx = Math.cos(F) * side, dz = -Math.sin(F) * side, face = kind === 'hands' || !!place;
+    this.moment = { kind, from, spec, phase: 'go', start: now, until: now + 1500 + spec.secs * 1000, mx: place ? place.x : (P.x + this.pPos.x) / 2, mz: place ? place.z : (P.z + this.pPos.z) / 2, my: P.y, dx, dz,
+      yaw: face ? F : Math.atan2(dx, dz), pyaw: face ? F : Math.atan2(-dx, -dz), beat: 0 };
     this.vel.set(0, 0); this.animOverride = null; this.kissHeart.visible = false;
     this.momentEl?.remove(); this.momentEl = null;
     if (spec.label) { const el = document.createElement('div'); el.className = 'moment'; el.textContent = spec.label; this.o.overlay.appendChild(el); this.momentEl = el; }
   }
-  private endMoment() { this.moment = null; this.momentEl?.remove(); this.momentEl = null; this.kissHeart.visible = false; }
+  /** activity scenes are filmed from a fixed side; the others mirror with whoever started them */
+  private sceneYaw(kind: string, yaw: number, left: boolean) {
+    const p = activity(kind); if (!p) return YAW + yaw * (left ? 1 : -1);
+    let a = p.face + (p.from === 'behind' ? Math.PI : 0) + yaw; while (a - YAW > Math.PI) a -= Math.PI * 2; while (a - YAW < -Math.PI) a += Math.PI * 2; return a;
+  }
+  private flowers: THREE.Mesh | null = null;
+  /** what happens around the two of you during an activity */
+  private activityBeats(m: NonNullable<Engine['moment']>, t: number, dt: number) {
+    const a = activity(m.kind), P = this.player, chance = (n: number) => Math.random() < dt * n;
+    if (a?.tod) CLOCK.scene = a.tod[0] + (a.tod[1] - a.tod[0]) * THREE.MathUtils.smoothstep(t, 0, m.spec.secs);
+    if (m.kind === 'lanterns' && chance(5)) this.sparks.burst(m.mx + (Math.random() - 0.5) * 3, m.my + 1.2 + t * 0.6, m.mz + 1 + Math.random() * 2, 1, 0xffb26a, 0.3, 1.6, 0.6, 4, false);
+    if (m.kind === 'campfire' && a && chance(9)) this.sparks.burst(a.x + Math.sin(a.face) * 0.95, m.my + 0.5, a.z + Math.cos(a.face) * 0.95, 1, 0xffa040, 0.3, 1.4, 0.16, 1.3, false);
+    if (m.kind === 'leaves' && chance(14)) this.sparks.burst(m.mx + (Math.random() - 0.5) * 2, m.my + 0.6, m.mz + (Math.random() - 0.5) * 2, 2, [0xe0742e, 0xf0a53a, 0xc9402c][Math.floor(Math.random() * 3)], 1.4, 3, 0.34, 1.6, true);
+    if (m.kind === 'stars' && chance(0.7)) this.sparks.burst(P.x + (Math.random() - 0.5) * 9, P.y + 4 + Math.random() * 2, P.z - 5, 1, 0xffffff, 3, 0.2, 0.3, 1, false);
+    if (m.kind === 'fishing' && t > 4.5 && m.beat === 0) { m.beat = 1; sound('splash'); if (a) this.fx('splash', a.x + Math.sin(a.face) * 2, m.my - 0.3, a.z + Math.cos(a.face) * 2, 18); }
+    if (m.kind === 'bouquet') {
+      this.flowers ??= this.makeBouquet(); if (!this.flowers.parent) this.cur.scene.add(this.flowers);
+      const k = THREE.MathUtils.smoothstep(t, 1.35, 1.95), up = THREE.MathUtils.smoothstep(t, 2.4, 3), mine = m.from === this.me, G = mine ? P : this.pPos, R = mine ? this.pPos : P, dx = R.x - G.x, dz = R.z - G.z, d = Math.hypot(dx, dz) || 1, f = 0.36 + (d - 0.72) * k + 0.1 * up;
+      this.flowers.visible = t > 0.25; this.flowers.position.set(G.x + (dx / d) * f, m.my + 0.98 + 0.1 * up, G.z + (dz / d) * f); this.flowers.rotation.y = Math.atan2(dx, dz);
+      if (t > 2.4 && chance(4)) this.hearts.burst(R.x, R.y + 1.5, R.z, 1, 0xff7db5, 0.5, 0.9, 0.35, 1.6, false);
+    }
+  }
+  private makeBouquet() {
+    const k = new Kit().add(new THREE.ConeGeometry(0.1, 0.26, 12, 1, true), 0xfff1f6, 0, 0, 0, Math.PI), c = [0xff7db5, 0xffd24a, 0xffffff, 0xff9a6a, 0xc9a6ff];
+    for (let i = 0; i < 11; i++) { const a = i * 2.4, r = 0.028 * Math.sqrt(i) * 1.1; k.ball(0.042, c[i % 5], Math.cos(a) * r, 0.16 - r * 0.25, Math.sin(a) * r, 1, 0.8, 1, 1); }
+    return new THREE.Mesh(k.build(), mat());
+  }
+  /** sleep: the screen dims, the shared clock moves to morning, everyone wakes up */
+  sleep(announce = true) {
+    if (this.fading) return; this.fading = true; const f = this.o.fade; f.style.opacity = '1'; sound('hug'); this.play('sit', 2.5);
+    if (announce) this.net.act({ k: 'sleep', t: Date.now(), d: {} });
+    setTimeout(() => {
+      if (!this.alive) return;
+      if (announce) this.patch({ 'day.shift': Math.round((this.world.day?.shift ?? 0) + untilMorning()) });
+      this.ui('energy', 100);
+      setTimeout(() => { f.style.opacity = '0'; this.fading = false; sound('chime'); this.toast('☀️ Good morning', 'You slept well. Energy is full.'); }, 900);
+    }, 900);
+  }
+  /** where everyone is, for the map */
+  mapInfo() { return { over: this.cur.kind === 'over', me: [this.player.x, this.player.z, this.yaw] as const, them: this.partnerAt.here ? [this.pPos.x, this.pPos.z, this.pYaw] as const : null }; }
+  private endMoment() { this.moment = null; this.momentEl?.remove(); this.momentEl = null; this.kissHeart.visible = false; CLOCK.scene = null; if (this.flowers) this.flowers.visible = false; }
   /** where the two stand right now (the dance slowly turns around its middle) */
   private places(m: NonNullable<Engine['moment']>, t: number) {
     const a = m.kind === 'dance' && m.phase === 'play' ? Math.min(1, t / 0.8) * t * 0.75 : 0, c = Math.cos(a), s = Math.sin(a), dx = m.dx * c + m.dz * s, dz = -m.dx * s + m.dz * c, g = m.spec.gap / 2;
@@ -332,6 +379,7 @@ export class Engine implements EngineAPI {
     }
     if (a.k === 'whisper') { this.bubble(this.partner, a.d.text); this.startMoment('whisper', this.partner); sound('pop'); }
     if (a.k === 'harvest') this.pHarvest = Date.now();
+    if (a.k === 'sleep') this.sleep(false);
     if (a.k === 'ball') this.toys.remote(a.d);
     if (a.k === 'key' || a.k === 'hit') this.coop.partner(a.k, a.d);
     if (a.k === 'gift') { this.launchParcel(a.d.item, false); sound('gift'); }
@@ -426,11 +474,11 @@ export class Engine implements EngineAPI {
   private loop = (now: number) => {
     if (!this.alive) return;
     this.raf = requestAnimationFrame(this.loop);
-    let dt = Math.min(0.05, Math.max(0, (now - this.last) / 1000)); this.last = now;
+    const real = Math.max(0, (now - this.last) / 1000); let dt = Math.min(0.05, real); this.last = now;
     this.frames++; this.fpsT += dt;
     if (this.fpsT >= 1.5) { this.fps = Math.round(this.frames / this.fpsT); this.frames = 0; this.fpsT = 0; this.adapt(); }
     if (now < this.stopUntil) dt *= 0.05;                      // hit-stop
-    this.t += dt;
+    this.t += this.moment ? Math.max(dt, Math.min(0.1, real)) : dt;   // scenes keep real time down to 10 fps
     this.step(dt, now);
     this.renderer.info.reset();
     if (this.post) this.post.render(dt, this.sunW); else this.renderer.render(this.cur.scene, this.camera);
@@ -462,6 +510,7 @@ export class Engine implements EngineAPI {
     ch.lookAt = here && d < 3.4 && (scene || ch.speed < 0.3) ? (ch.lookAt ?? new THREE.Vector3()).set(other.x, other.y + 1.38, other.z) : null;
   }
 
+  private deep(P: { x: number; y: number; z: number }) { const s = swimAt(P.x, P.z, heightAt(P.x, P.z)); return s !== null && P.y < s + 0.45; }
   private shot = { x: 0, y: 1, z: 0, d: 6, yaw: YAW, pitch: 0.2 };
   private step(dt: number, now: number) {
     const P = this.player, S = this.cur;
@@ -480,7 +529,7 @@ export class Engine implements EngineAPI {
       const sd = (this.partner === 'shaurya' ? 1 : -1) * 0.6, tx = this.pPos.x + Math.cos(this.pYaw) * sd, tz = this.pPos.z - Math.sin(this.pYaw) * sd, d = Math.hypot(tx - P.x, tz - P.z);
       if (d > 0.25) { mx = (tx - P.x) / d; mz = (tz - P.z) / d; }
     }
-    const ml = Math.hypot(mx, mz), surf: Surface = S.surface(P.x, P.z, P.y), swimming = S instanceof Interior && S.inPool(P.x, P.z, P.y);
+    const ml = Math.hypot(mx, mz), surf: Surface = S.surface(P.x, P.z, P.y), swimming = S instanceof Interior ? S.inPool(P.x, P.z, P.y) : S.kind === 'over' && this.deep(P);
     const wading = !swimming && surf === 'water', fast = this.buffs.some((b) => b.b === 'speed' && b.until > performance.now());
     const speed = (swimming ? 2.4 : wading ? 3.0 : 4.6) * (fast ? 1.2 : 1) * (ml > 0.01 ? Math.max(mag, this.holdingWho === this.partner && mag < 0.05 ? 0.8 : 0) : 0);
     const tvx = ml > 0.01 ? (mx / ml) * speed : 0, tvz = ml > 0.01 ? (mz / ml) * speed : 0;
@@ -530,7 +579,7 @@ export class Engine implements EngineAPI {
     this.relate(this.mine, this.pPos, anim, !!mo && mo.phase === 'play');
     this.mine.update(dt, !this.grounded);
     // what's in my hand: the hotbar tool (or the rod while casting)
-    const want = (anim === 'cast' ? 'rod' : this.heldId in TOOLS && this.toolFor(this.heldId as ToolId) ? this.heldId : 'none') as ToolId | 'none';
+    const want = (anim === 'cast' ? 'rod' : mo ? 'none' : this.heldId in TOOLS && this.toolFor(this.heldId as ToolId) ? this.heldId : 'none') as ToolId | 'none';
     this.mine.setTool(want, want === 'none' ? 0 : this.tier(want));
     // footsteps follow the walk cycle (one per foot), surface-aware
     if (swimming) { if (spd > 0.5 && (this.stepT -= dt) <= 0) { this.stepT = 0.6; sound('swim'); } }
@@ -558,7 +607,7 @@ export class Engine implements EngineAPI {
       const pa: Anim = mo ? (mo.phase === 'go' ? 'walk' : this.momentAnim(mo, this.partner)) : (ps.a as Anim) || 'idle';
       if (mo?.phase === 'play') this.them.speed = 0;
       this.them.play(pa);
-      this.them.setTool((ps.tl as ToolId) || 'none', ps.ti ?? 0);
+      this.them.setTool(pa === 'cast' ? 'rod' : mo ? 'none' : (ps.tl as ToolId) || 'none', ps.ti ?? 0);
       this.them.root.position.copy(this.pPos); this.them.root.rotation.y = this.pYaw;
       this.relate(this.them, this.player as any, pa, !!mo && mo.phase === 'play');
       this.them.update(dt, !mo && ps.p[1] - (S.ground(ps.p[0], ps.p[2], ps.p[1]) ?? ps.p[1]) > 0.15);
@@ -618,10 +667,10 @@ export class Engine implements EngineAPI {
     this.camD += ((S.kind === 'over' ? 23 : 21) - this.camD) * (1 - Math.exp(-2.5 * dt));
     this.look.set(P.x + this.vel.x * 0.35, P.y + 0.6, P.z + this.vel.y * 0.35);
     this.camTarget.lerp(this.look, 1 - Math.exp(-(mo ? 4 : 8) * dt));
-    const playing = mo?.phase === 'play' ? mo : null; if (playing) this.momentBeats(playing, moT, dt);
+    const playing = mo?.phase === 'play' ? mo : null; if (playing) { this.momentBeats(playing, moT, dt); this.activityBeats(playing, moT, dt); }
     if (playing) {
       const s = sample(playing.spec.shots, moT), left = playing.from === 'shaurya', me0 = playing.from === this.me, A = me0 ? P : this.pPos, B = me0 ? this.pPos : P;
-      this.shot = { x: A.x + (B.x - A.x) * s.at, y: playing.my + s.h, z: A.z + (B.z - A.z) * s.at, d: s.d, yaw: YAW + s.yaw * (left ? 1 : -1), pitch: s.pitch };
+      this.shot = { x: A.x + (B.x - A.x) * s.at, y: playing.my + s.h, z: A.z + (B.z - A.z) * s.at, d: s.d, yaw: this.sceneYaw(playing.kind, s.yaw, left), pitch: s.pitch };
     }
     this.cine += ((playing && playing.until - ck > 700 ? 1 : 0) - this.cine) * (1 - Math.exp(-3.4 * dt)); if (!playing && this.cine < 0.002) this.cine = 0;
     const cq = this.cine * this.cine * (3 - 2 * this.cine), sh = this.shot, mixn = (a: number, b: number) => a + (b - a) * cq, cy = mixn(YAW, sh.yaw), cp = mixn(PITCH, sh.pitch), cd = this.camD * Math.pow(sh.d / this.camD, cq);
@@ -633,7 +682,7 @@ export class Engine implements EngineAPI {
     this.camera.lookAt(this.cam1);
     if (this.post) { this.post.dof = cq * (playing?.spec.dof ?? 0.6); this.post.focus = this.camera.position.distanceTo(this.cam1); this.post.groundY = P.y; }
     this.mine.label.visible = false; this.them.label.visible = cq < 0.3;
-    if (Q.pbr) { tickDay(); applyDay(S.scene, S.kind === 'inside'); this.lamps.update(dt, this.t, S.scene, this.cam1, S.kind === 'inside'); }
+    if (Q.pbr) { tickDay(); applyDay(S.scene, S.kind === 'inside'); this.lamps.update(dt, this.t, S.scene, this.cam1, S.kind === 'inside'); } else tickDay();   // low: only the sky and fog follow the clock
     LIGHT.caustT.value = this.t;
     const L = S.scene.userData.light as { sun: THREE.DirectionalLight } | null;
     if (L?.sun) {
@@ -678,8 +727,8 @@ export class Engine implements EngineAPI {
     for (const p of this.pets) if (p.mesh.visible) list.push({ id: 'pet:' + p.id, x: p.x, z: p.z, r: 1.3, label: `Pet ${PETS[p.id].name}`, icon: PETS[p.id].icon });
     for (const it of list) {
       if (it.y !== undefined && Math.abs(it.y - P.y) > 1.6) continue;
-      const d = Math.hypot(it.x - P.x, it.z - P.z);
-      if (d < it.r && d < bd) { bd = d; best = it; }
+      const d = Math.hypot(it.x - P.x, it.z - P.z), rank = d - (it.tool && it.tool === this.heldId ? 1.2 : 0);   // what you hold decides what you reach for
+      if (d < it.r && rank < bd) { bd = rank; best = it; }
     }
     // a held item gets the button unless something important (a door, a station, a chest…) is right here
     const h = this.heldId, important = best?.hint === 'important' || best?.id.startsWith('chest:') || best?.id.startsWith('rune:');

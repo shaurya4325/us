@@ -9,6 +9,8 @@ export const ZONE_TRACKS: Record<Zone, { file: string; title: string }> = {
   azure: { file: 'azure', title: 'Floating Cities' },
   cliffs: { file: 'starlight', title: 'Dream Culture' },
   lagoon: { file: 'lagoon', title: 'Clean Soul' },
+  amber: { file: 'sakura', title: 'Ishikari Lore' },
+  frost: { file: 'starlight', title: 'Dream Culture' },
   home: { file: 'home', title: 'Calmant' },
   night: { file: 'night', title: 'Healing' },
 };
@@ -84,7 +86,7 @@ function makePad(z: Zone): Pad | null {
   try {
     ctx ??= new AudioContext();
     const c = ctx, out = c.createGain(); out.gain.value = 0; out.connect(c.destination);
-    const root = { prairie: 60, sakura: 62, azure: 57, cliffs: 64, lagoon: 59, home: 55, night: 53 }[z];
+    const root = { prairie: 60, sakura: 62, azure: 57, cliffs: 64, lagoon: 59, amber: 58, frost: 61, home: 55, night: 53 }[z];
     const lydian = [0, 2, 4, 6, 7, 9, 11, 12, 14, 16];
     const hz = (m: number) => 440 * 2 ** ((m - 69) / 12);
     const drones = [0, 7, 16].map((iv) => { const o = c.createOscillator(); o.type = 'sine'; o.frequency.value = hz(root - 12 + iv); const g = c.createGain(); g.gain.value = 0.05; o.connect(g).connect(out); o.start(); return o; });

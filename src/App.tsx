@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { Menu, RotateCw, X } from 'lucide-react';
+import { House, Menu, RotateCw, X } from 'lucide-react';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { PEOPLE, type Who } from './config/people';
 import { moodById } from './config/moodPhotos';
@@ -7,11 +7,10 @@ import { getDoc, roomIdFor, setDoc, ROOT, getStatus } from './lib/sync';
 import { VelvetProvider, isOnline, useVelvet, type Session } from './lib/velvet';
 import { MoodRail, PresenceStage, Settings, Tap, TeaseLayer, Toasts, spring } from './ui/shell';
 import { Checkup } from './ui/rooms/Checkup';
-import { Arcade } from './ui/rooms/Arcade';
 import { Cuddle } from './ui/rooms/Cuddle';
 import { Sunday } from './ui/rooms/Sunday';
 import { Capsule } from './ui/rooms/Capsule';
-import { Gate, Countdown } from './ui/Gate';
+import { Gate, Countdown, Title } from './ui/Gate';
 import { Studio, UpdateModal } from './ui/Studio';
 import { music, unlockAudio } from './world/sound';
 import { SOLO, startSoloBot } from './dev/soloBot';
@@ -23,7 +22,6 @@ const World = lazy(() => import('./ui/World').then((m) => ({ default: m.World })
 
 const DRAWERS = [
   { id: 'care', ico: 'checkup', short: 'Checkup', label: 'Us Checkup & Open Heart', C: Checkup },
-  { id: 'arcade', ico: 'arcade', short: 'Arcade', label: 'The Velvet Arcade', C: Arcade },
   { id: 'cuddle', ico: 'cuddle', short: 'Cuddle', label: 'Cuddle Corner', C: Cuddle },
   { id: 'sunday', ico: 'sunday', short: 'Sunday', label: 'Sunday Safe Space', C: Sunday },
   { id: 'capsule', ico: 'capsule', short: 'Someday', label: 'Until We Marry', C: Capsule },
@@ -61,7 +59,8 @@ export default function App() {
   );
 }
 
-type Phase = 'gate' | 'countdown' | 'world';
+type Phase = 'title' | 'gate' | 'countdown' | 'world';
+const AUTOPLAY = new URLSearchParams(location.search).has('awake');   // two-window tests skip the title
 
 function Home({ onLeave }: { onLeave: () => void }) {
   const { me, partner, states, tease, status, toast, base, setMe } = useVelvet();
@@ -70,14 +69,16 @@ function Home({ onLeave }: { onLeave: () => void }) {
   useEffect(() => { installedBuild().then(({ build }) => setMe({ build })); }, []); // eslint-disable-line
   const [drawer, setDrawer] = useState<string | null>(null);
   const [settings, setSettings] = useState(false), [studio, setStudio] = useState(false);
-  const [phase, setPhase] = useState<Phase>('gate');
+  const [phase, setPhase] = useState<Phase>(AUTOPLAY ? 'gate' : 'title');
   const [startAt, setStartAt] = useState(0);
   const [now, setNow] = useState(Date.now());
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
 
   // STRICT both-online lock: the world mounts only while both phones are in the app
   const meOn = isOnline(states[me], now) || !document.hidden, pOn = isOnline(states[partner], now);
-  const both = meOn && pOn;
+  const both = phase !== 'title' && meOn && pOn && !!states[partner].playing;   // both must have pressed Play
+  const playing = phase !== 'title';
+  useEffect(() => { setMe({ playing }); }, [playing, setMe]);
   const lostAt = useRef(0);
   useEffect(() => {
     if (both) {
@@ -90,16 +91,16 @@ function Home({ onLeave }: { onLeave: () => void }) {
       }
       return;
     }
-    if (phase === 'gate') return;
+    if (phase === 'gate' || phase === 'title') return;
     // partner hid the app → leave at once; silent drop → short grace for flaky networks
-    const hard = states[partner].online === false;
+    const hard = states[partner].online === false || states[partner].playing === false;
     if (!lostAt.current) lostAt.current = Date.now();
     if (hard || Date.now() - lostAt.current > 6000) {
       setPhase('gate');
       if (phase === 'world') toast(`🌙 ${PEOPLE[partner].name} left our world`, 'Everything is saved. The gate opens again when you are both here.');
     }
   }, [both, now, phase, states, me, partner, toast]);
-  useEffect(() => { if (phase === 'gate') music('home'); }, [phase]);
+  useEffect(() => { if (phase === 'gate' || phase === 'title') music('home'); }, [phase]);
   const bothRef = useRef(both); bothRef.current = both;
   const enterWorld = useCallback(() => setPhase(bothRef.current ? 'world' : 'gate'), []);
 
@@ -113,11 +114,11 @@ function Home({ onLeave }: { onLeave: () => void }) {
         <Suspense fallback={<div className="gate"><div className="brand" style={{ fontSize: 40 }}>us!!</div></div>}>
           <World openDrawer={setDrawer} />
         </Suspense>
-      ) : <Gate />}
+      ) : phase === 'title' ? <Title onPlay={() => setPhase('gate')} onSettings={() => setSettings(true)} /> : <Gate onBack={() => setPhase('title')} />}
       {phase === 'countdown' && <Countdown at={startAt} onDone={enterWorld} />}
       {/* partner's mood tints the light */}
       {!menu && <div className="tint" style={{ background: `radial-gradient(circle at 80% 20%, ${pm.tint}55, transparent 60%)` }} />}
-      {menu ? (
+      {phase === 'title' ? null : menu ? (
         <nav className="menubar" aria-label="Our spaces">
           <span className="wordmark">us!!</span>
           <div className="tabs-pill">
@@ -137,6 +138,7 @@ function Home({ onLeave }: { onLeave: () => void }) {
           <button className="dock-toggle" aria-label={dock ? 'Close menu' : 'Menu'} aria-expanded={dock} onClick={() => setDock(!dock)}>{dock ? <X size={22} /> : <Menu size={22} />}</button>
           <div className="dock-items" {...(dock ? {} : { inert: '' })}>
             {DRAWERS.map((d) => <button key={d.id} title={d.label} onClick={() => { setDock(false); setDrawer(d.id); }}><Ico name={d.ico} size={20} /><small>{d.short}</small></button>)}
+            <button title="Main screen" onClick={() => { setDock(false); setPhase('title'); }}><House size={20} /><small>Main screen</small></button>
             <button title="Settings" onClick={() => { setDock(false); setSettings(true); }}><Ico name="settings" size={20} /><small>Settings</small></button>
             {me === 'shaurya' && <button title="Creator Update Studio" onClick={() => { setDock(false); setStudio(true); }}><Ico name="studio" size={20} /><small>Studio</small></button>}
           </div>
@@ -144,7 +146,7 @@ function Home({ onLeave }: { onLeave: () => void }) {
       )}
       {status === 'denied' && <div className="hud banner" style={{ left: '50%', transform: 'translateX(-50%)', bottom: 8 }}>Live sync is blocked by Firestore rules — deploy firestore.us.rules.</div>}
       {!menu && <PresenceStage />}
-      {menu && <MoodRail />}
+      {menu && phase !== 'title' && <MoodRail />}
       <AnimatePresence>
         {D && (
           <>
@@ -203,7 +205,7 @@ function Pairing({ onPaired }: { onPaired: (s: Session) => void }) {
         <label className="lbl" htmlFor="pc">Our passcode</label>
         <input id="pc" className="field pc" type="password" inputMode="numeric" autoComplete="off" placeholder="••••••••" value={code} maxLength={8}
           onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} onKeyDown={(e) => e.key === 'Enter' && who && code.length === 8 && go()} />
-        <span className="lbl" id="who-l">Who's holding this phone?</span>
+        <span className="lbl" id="who-l">Who are you?</span>
         <div className="seg" role="radiogroup" aria-labelledby="who-l">
           {(['arushi', 'shaurya'] as Who[]).map((w) => (
             <button key={w} role="radio" aria-checked={who === w} className={'seg-b' + (who === w ? ' on' : '')} onClick={() => setWho(w)}>{PEOPLE[w].name}</button>
@@ -211,7 +213,7 @@ function Pairing({ onPaired }: { onPaired: (s: Session) => void }) {
         </div>
         {err && <div className="err" role="alert">{err}</div>}
         <button className="cta" disabled={busy || code.length !== 8 || !who} onClick={go}>{busy ? 'Opening…' : 'Enter us!!'}</button>
-        <p className="fine">{getStatus() === 'demo' ? 'Demo mode: no Firebase keys, data stays on this device.' : 'Two seats only, one phone each. The world opens when you are both here.'}</p>
+        <p className="fine">{getStatus() === 'demo' ? 'Demo mode: no Firebase keys, data stays on this device.' : 'Two seats only, one device each. The world opens when you are both here.'}</p>
       </motion.section>
     </main>
   );

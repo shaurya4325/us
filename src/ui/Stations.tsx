@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { BLOCKS, BLUEPRINT_FROM, LORE, RECIPES, SHOP, TABS, UPGRADE, dayKey, recipesFor, tierName, todaysQuests, type Recipe, type Station, type Tab } from '../data/craftingRegistry';
 import { PAINTS, ROOMS, TIERS, TOOLS, TOOL_ORDER, canAfford, item, negate, together, type Cost, type RoomType, type ToolId } from '../world/catalog';
 import type { WorldDoc } from '../world/types';
-import { PEOPLE, type Who } from '../config/people';
+import { bothNames, PEOPLE, type Who } from '../config/people';
 import { patch } from '../lib/sync';
 import { sound } from '../world/sound';
 import { buzz } from '../lib/fx';
@@ -70,7 +70,7 @@ export function StationPanel({ station, w, path, me, partnerNear, partner, onTog
     if (station === 'furnace') { sound('ding'); } else if (station === 'loom') { sound('squish'); sound('sparkle'); } else { sound('anvil'); sound('build', { delay: 0.15 }); }
     if (r.tool === 'hatchet' || r.tool === 'pickaxe' || r.block) sound('unlock', { delay: 0.3 });
     buzz('medium');
-    toast(`${tog ? '💞 ' : ''}${L.name} ${r.block ? 'placed at the camp!' : 'crafted!'}`, tog ? `Crafted Together by Shaurya & Arushi ✨ (25% off)` : r.tool ? TOOLS[r.tool].does : r.block ? BLOCKS[r.block].blurb : 'In the shared pouch');
+    toast(`${tog ? '💞 ' : ''}${L.name} ${r.block ? 'placed at the camp!' : 'crafted!'}`, tog ? `Crafted Together by ${bothNames()} ✨ (25% off)` : r.tool ? TOOLS[r.tool].does : r.block ? BLOCKS[r.block].blurb : 'In the shared pouch');
   };
   const craft = (r: Recipe, tog: boolean) => {
     if (tog) return onTogether(r);
@@ -261,7 +261,7 @@ export function Keepsakes({ w, me, partner }: { w: WorldDoc; me: Who; partner: W
   return (
     <div className="col">
       <h2>Keepsake Chest</h2>
-      <h3>Crafted Together by Shaurya & Arushi</h3>
+      <h3>Crafted Together by {bothNames()}</h3>
       {eng.length ? <div className="row wrap" style={{ gap: 8 }}>{eng.slice(0, 24).map((e, i) => <span key={i} className="chip">💞 {e.item}</span>)}</div> : <div className="small muted">Nothing yet. Stand at a station together and press Craft Together.</div>}
       <h3>Lore Memory Stones ({lore.length}/9)</h3>
       {lore.length ? lore.map((l, i) => <div key={i} className="glass card small"><b>{l!.title}</b><div className="muted">{l!.text}</div></div>) : <div className="small muted">Read the memory stones inside the unsealed ruins.</div>}

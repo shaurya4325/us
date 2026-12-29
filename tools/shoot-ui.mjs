@@ -29,7 +29,7 @@ await click('.inventory .tabs-row .pill', 'Tools'); await snap('09-tools'); awai
 for (const [i, p] of [["'station','table'", 'table'], ["'station','anvil'", 'anvil'], ["'quests'", 'quests'], ["'outfit'", 'wardrobe'], ["'trophy'", 'trophy'], ["'music'", 'music']]) { await A.eval(`__us.ui(${i}); 1`); await snap('10-' + p); await measure(p); await click('.closex'); await sleep(400); }
 await click('.cbtn'); await sleep(400); await click('.chat .quick .pill'); await snap('11-chat', 900); await measure('chat'); await click('.chat .iconb'); await click('.cbtn.mode'); await snap('12-voice');
 await click('.dock button', 'Settings'); await snap('13-settings'); await measure('settings'); await click('.sheet-bg'); await sleep(300);
-await click('.dock button', 'The Velvet Arcade'); await snap('14-arcade'); await click('.drawer-bg');
+
 }
 const errs = A.errors.filter((e) => !/favicon/.test(String(e))); console.log(errs.length ? 'ERRORS ' + errs.slice(0, 4).join('\n').slice(0, 1200) : 'no errors');
 b.close(); process.exit(0);

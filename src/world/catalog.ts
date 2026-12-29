@@ -4,18 +4,18 @@ export { ITEMS, TOOLS, TOOL_ORDER, TIERS, item, canAfford, costText, negate, tog
 
 export type RoomType = 'bedroom' | 'kitchen' | 'greenhouse' | 'pool' | 'cinema' | 'observatory' | 'cuddle' | 'nursery' | 'gallery' | 'rooftop' | 'living' | 'music';
 export const ROOMS: Record<RoomType, { name: string; icon: string; cost: Cost; floor: number; wall: number; blurb: string }> = {
-  bedroom: { name: 'Stargazing Bedroom', icon: '🛏️', cost: { wood: 8, stone: 5 }, floor: 0xc99a7a, wall: 0xf3d6dc, blurb: 'Canopy bed, fairy lights, plushie shelf, wardrobe mirror' },
-  living: { name: 'Cozy Living Room', icon: '🛋️', cost: { wood: 10, stone: 6, silk: 2 }, floor: 0xd9b38c, wall: 0xfbe4d8, blurb: 'Big squishy sofa, fireplace, blanket basket, board games' },
-  kitchen: { name: 'Dream Kitchen', icon: '🍰', cost: { wood: 12, stone: 8, flower: 2 }, floor: 0xe8d2b8, wall: 0xfde7d2, blurb: 'A kitchen hearth for treats, a table for two' },
-  greenhouse: { name: 'Glass Sakura Conservatory', icon: '🌸', cost: { wood: 10, stone: 6, flower: 6 }, floor: 0x9fc98a, wall: 0xd8f3e4, blurb: 'Glass roof, flower beds, a sakura sapling, loveseat swing' },
-  cuddle: { name: 'Plushie Loft', icon: '🧸', cost: { wood: 8, flower: 4, bug: 2 }, floor: 0xf7c9da, wall: 0xffe3ee, blurb: 'Pillow fort and squishy Kuro, Mochi & Coco' },
-  nursery: { name: 'Pet Nursery & Playroom', icon: '🐾', cost: { wood: 10, stone: 4, fish: 2 }, floor: 0xf1dfb0, wall: 0xfff2cf, blurb: 'Pet beds, treat bowls, toy tunnel, grooming station' },
-  pool: { name: 'Indoor Heated Swimming Pool', icon: '🏊', cost: { stone: 12, brick: 4, seaGlass: 3, pearl: 1 }, floor: 0xdfeef0, wall: 0xcdeef2, blurb: 'Warm turquoise pool, heart floaties, steamy jacuzzi' },
-  cinema: { name: 'Private Mini-Cinema', icon: '🎬', cost: { wood: 10, silk: 3, crystal: 2 }, floor: 0x4a1d33, wall: 0x6b2547, blurb: 'Projector screen, beanbags, popcorn, two-player arcade' },
-  observatory: { name: 'Stargazing Observatory', icon: '🔭', cost: { azureWood: 8, moonstone: 2, crystal: 2 }, floor: 0x37406b, wall: 0x2b3256, blurb: 'Glass dome, brass telescope, piano, vinyl player' },
-  music: { name: 'Acoustic Music Corner', icon: '🎸', cost: { sakuraWood: 6, azureWood: 4, sap: 2 }, floor: 0xb98a63, wall: 0xf1dcf2, blurb: 'Guitar, ukulele, record crate, a piano by the window' },
-  gallery: { name: 'Our Photo Memory Gallery', icon: '🖼️', cost: { wood: 10, stone: 8, crystal: 3 }, floor: 0xd9c2a5, wall: 0xf4e8dc, blurb: 'Framed photos, milestone trophies, wishlist wall' },
-  rooftop: { name: 'Secret Rooftop Hideout', icon: '🏮', cost: { wood: 12, sakuraWood: 4, shard: 2 }, floor: 0xa9744f, wall: 0x8a5a3c, blurb: 'Lantern deck, hammock, wish jar' },
+  bedroom: { name: 'Stargazing Bedroom', icon: '🛏️', cost: { wood: 18, stone: 11 }, floor: 0xc99a7a, wall: 0xf3d6dc, blurb: 'Canopy bed, fairy lights, plushie shelf, wardrobe mirror' },
+  living: { name: 'Cozy Living Room', icon: '🛋️', cost: { wood: 22, stone: 13, silk: 4, pineWood: 6 }, floor: 0xd9b38c, wall: 0xfbe4d8, blurb: 'Big squishy sofa, fireplace, blanket basket, board games' },
+  kitchen: { name: 'Dream Kitchen', icon: '🍰', cost: { wood: 26, stone: 18, flower: 4 }, floor: 0xe8d2b8, wall: 0xfde7d2, blurb: 'A kitchen hearth for treats, a table for two' },
+  greenhouse: { name: 'Glass Sakura Conservatory', icon: '🌸', cost: { wood: 22, stone: 13, flower: 13 }, floor: 0x9fc98a, wall: 0xd8f3e4, blurb: 'Glass roof, flower beds, a sakura sapling, loveseat swing' },
+  cuddle: { name: 'Plushie Loft', icon: '🧸', cost: { wood: 18, flower: 9, bug: 4 }, floor: 0xf7c9da, wall: 0xffe3ee, blurb: 'Pillow fort and squishy Kuro, Mochi & Coco' },
+  nursery: { name: 'Pet Nursery & Playroom', icon: '🐾', cost: { wood: 22, stone: 9, fish: 4 }, floor: 0xf1dfb0, wall: 0xfff2cf, blurb: 'Pet beds, treat bowls, toy tunnel, grooming station' },
+  pool: { name: 'Indoor Heated Swimming Pool', icon: '🏊', cost: { stone: 26, brick: 9, seaGlass: 7, pearl: 2 }, floor: 0xdfeef0, wall: 0xcdeef2, blurb: 'Warm turquoise pool, heart floaties, steamy jacuzzi' },
+  cinema: { name: 'Private Mini-Cinema', icon: '🎬', cost: { wood: 22, silk: 7, crystal: 4, mapleWood: 10 }, floor: 0x4a1d33, wall: 0x6b2547, blurb: 'Projector screen, beanbags, popcorn, two-player arcade' },
+  observatory: { name: 'Stargazing Observatory', icon: '🔭', cost: { azureWood: 18, moonstone: 4, crystal: 4, iceCrystal: 4 }, floor: 0x37406b, wall: 0x2b3256, blurb: 'Glass dome, brass telescope, piano, vinyl player' },
+  music: { name: 'Acoustic Music Corner', icon: '🎸', cost: { sakuraWood: 13, azureWood: 9, sap: 4, mapleWood: 8 }, floor: 0xb98a63, wall: 0xf1dcf2, blurb: 'Guitar, ukulele, record crate, a piano by the window' },
+  gallery: { name: 'Our Photo Memory Gallery', icon: '🖼️', cost: { wood: 22, stone: 18, crystal: 7 }, floor: 0xd9c2a5, wall: 0xf4e8dc, blurb: 'Framed photos, milestone trophies, wishlist wall' },
+  rooftop: { name: 'Secret Rooftop Hideout', icon: '🏮', cost: { wood: 26, sakuraWood: 9, shard: 4, pineWood: 10 }, floor: 0xa9744f, wall: 0x8a5a3c, blurb: 'Lantern deck, hammock, wish jar' },
 };
 
 export type Side = 'right' | 'left' | 'back' | 'front' | 'up';

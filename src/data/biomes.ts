@@ -2,7 +2,7 @@
 // Everything here is pure (no three.js) so the terrain, collisions, audio zones and tests all agree.
 import type { ItemId } from './items';
 
-export type BiomeId = 'prairie' | 'sakura' | 'azure' | 'cliffs' | 'lagoon';
+export type BiomeId = 'prairie' | 'sakura' | 'azure' | 'cliffs' | 'lagoon' | 'amber' | 'frost';
 export type Zone = BiomeId | 'home' | 'night';
 export type Surface = 'grass' | 'wood' | 'stone' | 'sand' | 'water' | 'carpet';
 
@@ -38,9 +38,19 @@ export const BIOMES: Record<BiomeId, Biome> = {
     sky: ['#8fe3e8', '#e6f8f4', '#fff6ee'], fog: 0xe4f6f2, fogNear: 40, fogFar: 104,
     grass: [0xdcc49a, 0xe2bdae], edge: 0xd4bd98, tuft: [0.14, 0.45, 0.72], surface: 'sand', res: ['clay', 'seaGlass', 'pearl', 'driftwood', 'sand'],
   },
+  amber: {
+    id: 'amber', name: 'Amber Maple Hollow', dir: 'south-east', cx: 48, cz: 49, r: 17, music: 'amber',
+    sky: ['#e9b98a', '#ffe3c4', '#fff1dc'], fog: 0xf6e0c8, fogNear: 36, fogFar: 90,
+    grass: [0xc99a4e, 0xd9824a], edge: 0xb98a62, tuft: [0.09, 0.6, 0.48], surface: 'grass', res: ['mapleWood', 'pumpkin', 'amberGem'],
+  },
+  frost: {
+    id: 'frost', name: 'Frostpine Hollow', dir: 'north-west', cx: -48, cz: -48, r: 17, music: 'frost',
+    sky: ['#a9c4ea', '#e6f0fb', '#fbfdff'], fog: 0xe4eef8, fogNear: 34, fogFar: 88,
+    grass: [0xe9f1f8, 0xd3e2f0], edge: 0xaebfd2, tuft: [0.55, 0.3, 0.78], surface: 'grass', res: ['pineWood', 'iceCrystal', 'frostBerry'],
+  },
 };
 export const BIOME_IDS = Object.keys(BIOMES) as BiomeId[];
-export const OUTER: BiomeId[] = ['sakura', 'azure', 'cliffs', 'lagoon'];
+export const OUTER: BiomeId[] = ['sakura', 'azure', 'cliffs', 'lagoon', 'amber', 'frost'];
 
 /* ---------------- fixed landmarks (shared by terrain, scenes and the audio zones) ---------------- */
 export const EDGE = 23;                                         // prairie walkable radius (superellipse)
@@ -54,11 +64,16 @@ export const KNOLL = { x: AZ.cx - 7, z: AZ.cz - 6, h: 2.8 };
 export const SKY = { x: CL.cx + 2, z: CL.cz - 31, r: 6.2, h: 5.4 };   // hidden sky island (Wind-Bell Sanctuary)
 export const LAGOON = { x: LG.cx, z: LG.cz + 2, r: 11.5 };
 export const WATER = { pond: -0.1, stream: -0.12, lagoon: -0.35 };
-const BRIDGES: { b: BiomeId; ax: number; az: number; bx: number; bz: number; w: number }[] = [
+const BRIDGES: { a?: BiomeId; b: BiomeId; ax: number; az: number; bx: number; bz: number; w: number }[] = [
   { b: 'sakura', ax: 20, az: 1, bx: 38, bz: 3, w: 3.7 },
   { b: 'azure', ax: -20, az: -1, bx: -38, bz: -3, w: 3.7 },
   { b: 'cliffs', ax: 1, az: -20, bx: 3, bz: -39, w: 3.9 },
   { b: 'lagoon', ax: -1, az: 20, bx: -3, bz: 37, w: 3.9 },
+  // the outer ring: walk a loop without going home
+  { a: 'sakura', b: 'amber', ax: 53, az: 20, bx: 49, bz: 35, w: 3.7 },
+  { a: 'lagoon', b: 'amber', ax: 15, az: 53, bx: 34, bz: 50, w: 3.7 },
+  { a: 'azure', b: 'frost', ax: -54, az: -20, bx: -50, bz: -34, w: 3.7 },
+  { a: 'cliffs', b: 'frost', ax: -13, az: -54, bx: -34, bz: -50, w: 3.9 },
 ];
 
 /* ---------------- small maths ---------------- */
@@ -80,7 +95,7 @@ const segT = (x: number, z: number, B: (typeof BRIDGES)[number]) => {
 /** signed "how far inside the land" (>0 inside) and each biome's blend weight at (x,z) */
 export function landInfo(x: number, z: number) {
   const lp = smax(EDGE - superR(x, z), HILL.r - Math.hypot(x - HILL.x, z - HILL.z), 4);
-  const w: Record<BiomeId, number> = { prairie: sstep(lp, -6, 3), sakura: 0, azure: 0, cliffs: 0, lagoon: 0 };
+  const w: Record<BiomeId, number> = { prairie: sstep(lp, -6, 3), sakura: 0, azure: 0, cliffs: 0, lagoon: 0, amber: 0, frost: 0 };
   let L = lp;
   OUTER.forEach((id, i) => { const l = lobe(x, z, BIOMES[id], i * 1.7 + 0.4); L = smax(L, l, 4); w[id] += sstep(l, -6, 3); });
   const ls = SKY.r - Math.hypot(x - SKY.x, z - SKY.z); L = Math.max(L, ls); w.cliffs += sstep(ls, -4, 2);
@@ -89,7 +104,7 @@ export function landInfo(x: number, z: number) {
     if (l < -7) continue;
     L = smax(L, l, 3);
     const m = sstep(l, -5, 2), k = sstep(t, 0.15, 0.85);
-    w.prairie += m * (1 - k); w[B.b] += m * k;
+    w[B.a ?? 'prairie'] += m * (1 - k); w[B.b] += m * k;
   }
   return { L, w };
 }
@@ -127,7 +142,8 @@ const lagoonH = (x: number, z: number) => {
   for (const [tx, tz] of TIDE_POOLS) { const td = Math.hypot(x - tx, z - tz); if (td < 1.8) h = lerp(-0.62, h, sstep(td, 0.7, 1.8)); }
   return h;
 };
-const H: Record<BiomeId, (x: number, z: number) => number> = { prairie: prairieH, sakura: sakuraH, azure: azureH, cliffs: cliffsH, lagoon: lagoonH };
+const H: Record<BiomeId, (x: number, z: number) => number> = { prairie: prairieH, sakura: sakuraH, azure: azureH, cliffs: cliffsH, lagoon: lagoonH,
+  amber: (x, z) => noise(x * 0.9, z * 0.9) * 1.1 + 0.45, frost: (x, z) => noise(x * 0.8, z * 0.8) * 1.4 + 0.9 };
 
 /** terrain height + land depth + biome weights in one pass (the terrain mesher uses this) */
 export function sampleTerrain(x: number, z: number) {
@@ -161,6 +177,12 @@ export function waterAt(x: number, z: number): number | null {
   if (Math.hypot(x - LAGOON.x, z - LAGOON.z) < LAGOON.r + 0.5) return WATER.lagoon;
   for (const [tx, tz] of TIDE_POOLS) if (Math.hypot(x - tx, z - tz) < 1.5) return -0.18;
   return null;
+}
+
+/** water deep enough to swim in: returns the height your feet hang at, or null (wade or walk) */
+export function swimAt(x: number, z: number, h: number): number | null {
+  if (Math.hypot(x - SHRINE.x, z - SHRINE.z) < SHRINE.r + 0.3) return null;   // the sunken shrine keeps its stepping stones
+  const wl = waterAt(x, z); return wl !== null && wl - h > 0.42 ? wl - 0.7 : null;
 }
 
 /* ---------------- walkable platforms (bridges, walkways, decks): rectangles along an axis, or discs ---------------- */

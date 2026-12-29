@@ -9,8 +9,8 @@ const S = await b.page(BASE + '?as=shaurya&awake'); await sleep(2500); await S.e
 await S.eval(`document.querySelector('.menubar button[title="Us Checkup & Open Heart"]').click(); 1`); await sleep(900);
 await S.shot(`${OUT}/u1-checkup-drawer.png`);
 await S.eval(`document.querySelector('.drawer-bg').click(); 1`); await sleep(600);
-await S.eval(`document.querySelector('.menubar button[title="The Velvet Arcade"]').click(); 1`); await sleep(900);
-await S.shot(`${OUT}/u2-arcade-drawer.png`);
+await S.eval(`document.querySelector('.menubar button[title="Cuddle Corner"]').click(); 1`); await sleep(900);
+await S.shot(`${OUT}/u2-cuddle-drawer.png`);
 await S.eval(`document.querySelector('.drawer-bg').click(); 1`); await sleep(600);
 await S.eval(`document.querySelector('.menubar button[title="Creator Update Studio"]').click(); 1`); await sleep(700);
 const setVal = (sel, v) => `(()=>{const el=document.querySelector('${sel}'); const proto=Object.getPrototypeOf(el); Object.getOwnPropertyDescriptor(proto,'value').set.call(el, ${JSON.stringify(v)}); el.dispatchEvent(new Event('input',{bubbles:true})); return 1})()`;

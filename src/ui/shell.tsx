@@ -10,6 +10,7 @@ import { setTierPref, tierPref, type TierPref } from '../world/quality';
 import { makeCutout } from '../lib/media';
 import { syncMute } from '../world/sound';
 
+const PC = matchMedia('(hover: hover) and (pointer: fine)').matches;
 export const spring = { type: 'spring', stiffness: 420, damping: 22 } as const;
 export const Tap = ({ children, className = '', onClick, disabled, style, title }: { children: ReactNode; className?: string; onClick?: () => void; disabled?: boolean; style?: React.CSSProperties; title?: string }) => (
   <motion.button className={className} style={style} title={title} disabled={disabled} whileTap={{ scale: 0.92 }} whileHover={{ scale: 1.03 }} transition={spring}
@@ -202,6 +203,7 @@ export function Settings({ onClose, onLeave }: { onClose: () => void; onLeave: (
           </div>
           <span className="small muted">Auto picks for this device. Low runs smoothest. Medium adds real materials, glow and colour grading. High adds sun shadows, light shafts through the trees, contact shading and water reflections.</span>
         </div>
+        {PC && <div className="col" style={{ gap: 6 }}><b className="small">Keyboard</b><div className="keys-list small">{[['WASD', 'Move'], ['Space', 'Jump'], ['E', 'Action'], ['1-7', 'Hold a slot'], ['I', 'Pouch'], ['M', 'Map'], ['Q', 'Emotes'], ['Esc', 'Close']].map(([k, l]) => <span key={k}><kbd>{k}</kbd>{l}</span>)}</div></div>}
         <div className="small muted">Sync: {status === 'live' ? 'live' : status === 'demo' ? 'demo, this device only' : 'blocked by Firestore rules'}</div>
         <Tap className="btn ghost" onClick={onLeave}>Unpair this phone</Tap>
       </motion.div>

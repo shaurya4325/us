@@ -34,6 +34,8 @@ export interface WorldDoc {
   decor?: Record<string, Decor | null>;
   paint?: Record<string, { wall?: number; floor?: number }>;
   engraved?: Record<string, { item: string; at: number }>;
+  day?: { shift?: number };                     // ms the shared clock was moved by sleeping
+  acts?: Record<string, Record<string, boolean>>;   // activities done today
   giftbox?: Partial<Record<Who, Record<string, number>>>;
 }
 
@@ -56,6 +58,7 @@ export interface EngineAPI {
   holding: () => boolean;
   synergy: () => number;
   coop: CoopTasks;
+  couple: (kind: string, text?: string) => void;
 }
 
 export interface SceneAPI {

@@ -25,7 +25,7 @@ const LAYOUT: Record<RoomType, (k: Kit, g: Kit) => Built> = {
     k.box(0.3, 2.0, 1.2, 0xe8c6a0, -4.25, 0, -1.6).box(0.05, 1.6, 0.9, 0xcfe9ff, -4.08, 0.2, -1.6);
     k.cyl(1.4, 1.4, 0.02, 0xffc6dc, 0, 0, 1, 24);
     for (let i = 0; i < 14; i++) g.ball(0.06, [0xfff0b0, 0xffb3d4][i % 2], -1 + i * 0.4, 2.6 + Math.sin(i) * 0.12, -4.35, 1, 1, 1, 0);
-    return { spots: [{ key: 'bed', x: 2.4, z: -0.8, label: 'Snuggle up', icon: '🛏️' }, { key: 'plush', x: -3.5, z: 1, label: 'Squeeze a plushie', icon: '🧸' }, { key: 'mirror', x: -3.5, z: -1.6, label: 'Change outfit', icon: '🪞' }],
+    return { spots: [{ key: 'bed', x: 2.4, z: -0.8, label: 'Go to bed', icon: '🛏️' }, { key: 'plush', x: -3.5, z: 1, label: 'Squeeze a plushie', icon: '🧸' }, { key: 'mirror', x: -3.5, z: -1.6, label: 'Change outfit', icon: '🪞' }],
       cols: [[2.4, -2.8, 1.6], [-4.1, 1, 0.8], [-4.2, -1.6, 0.6]] };
   },
   kitchen: (k, g) => {
@@ -104,8 +104,8 @@ const LAYOUT: Record<RoomType, (k: Kit, g: Kit) => Built> = {
       cols: [[2.0, 0.6, 0.7]],
       extras: (gr, ox, oy, oz) => {
         const loader = new THREE.TextureLoader(), base = import.meta.env.BASE_URL;
-        ['arushi/arushi-happy-1', 'shaurya/shaurya-happy-1', 'arushi/arushi-cute-1'].forEach((p, i) => {
-          const t = loader.load(`${base}photos/${p}.webp`); t.colorSpace = THREE.SRGBColorSpace;
+        (import.meta.env.VITE_PHOTOS === '1' ? ['photos/arushi/arushi-happy-1', 'photos/shaurya/shaurya-happy-1', 'photos/arushi/arushi-cute-1'] : ['tutorial/explore', 'tutorial/together', 'tutorial/build']).forEach((p, i) => {
+          const t = loader.load(`${base}${p}.webp`); t.colorSpace = THREE.SRGBColorSpace;
           const m = new THREE.Mesh(new THREE.PlaneGeometry(1.15, 1.45), new THREE.MeshBasicMaterial({ map: t }));
           m.position.set(ox + i * 1.9, oy + 1.6, oz - 4.39); gr.add(m);
         });
@@ -119,7 +119,7 @@ const LAYOUT: Record<RoomType, (k: Kit, g: Kit) => Built> = {
       .cyl(0.45, 0.38, 0.5, 0xc9a26b, 3.7, 0, 2.2, 12).ball(0.3, 0xb6a6ff, 3.6, 0.55, 2.1, 1, 0.5, 1).ball(0.28, 0xffb3d4, 3.85, 0.6, 2.3, 1, 0.5, 1)
       .cyl(1.6, 1.6, 0.02, 0xfff1f6, 1.4, 0, -1.4, 24);
     g.add(new THREE.ConeGeometry(0.22, 0.45, 7), 0xffa64a, -3.9, 0.35, 0.6).ball(0.15, 0xffd27a, -3.9, 0.3, 0.3, 1, 0.8, 1, 0);
-    return { spots: [{ key: 'sofa', x: 1.4, z: -2.6, label: 'Cuddle on the sofa', icon: '🛋️' }, { key: 'fire', x: -3.2, z: 0.6, label: 'Warm up by the fire', icon: '🔥' }, { key: 'games', x: 1.4, z: -0.6, label: 'Board game night', icon: '🎲' }, { key: 'blanket', x: 3.0, z: 2.6, label: 'Grab a blanket', icon: '🧣' }],
+    return { spots: [{ key: 'sofa', x: 1.4, z: -2.6, label: 'Sit together on the sofa', icon: '🛋️' }, { key: 'fire', x: -3.2, z: 0.6, label: 'Warm up by the fire', icon: '🔥' }, { key: 'games', x: 1.4, z: -0.6, label: 'Board game night', icon: '🎲' }, { key: 'blanket', x: 3.0, z: 2.6, label: 'Grab a blanket', icon: '🧣' }],
       cols: [[1.4, -3.8, 1.0], [1.4, -1.7, 0.7], [-4.1, 0.6, 1.0], [3.7, 2.2, 0.5]] };
   },
   music: (k, g) => {
@@ -303,7 +303,7 @@ export class Interior implements SceneAPI {
     const key = id.split(':')[1], p = E.player;
     const heart = () => E.fx('heart', p.x, p.y + 1.6, p.z, 10);
     switch (key) {
-      case 'bed': E.play('sit', 4); heart(); E.sound('hug'); E.ui('event', { type: 'room', text: 'is snuggled up in the canopy bed' }); E.ui('night', 30); break;
+      case 'bed': E.ui('bed'); break;
       case 'plush': case 'kuro': case 'mochi': case 'coco': E.play('hug', 1.5); E.sound('squeak'); heart(); E.ui('plush', key === 'plush' ? 'mochi' : key); break;
       case 'mirror': E.ui('outfit'); break;
       case 'stove': E.sound('open'); E.ui('station', 'hearth'); break;
@@ -315,7 +315,7 @@ export class Interior implements SceneAPI {
       case 'jacuzzi': E.play('sit', 4); E.fx('spark', p.x, p.y + 0.8, p.z, 12); break;
       case 'screen': E.ui('movie'); break;
       case 'popcorn': E.sound('pop'); E.fx('gold', p.x, p.y + 1.2, p.z, 16); E.toast('🍿 Fresh popcorn', 'Extra butter, as always'); break;
-      case 'arcade': E.ui('drawer', 'arcade'); break;
+      case 'arcade': E.play('sit', 4); E.sound('pop'); E.toast('🎬 Beanbag break', 'The best seats in the house'); break;
       case 'telescope': E.ui('stars'); E.ui('night', 40); break;
       case 'piano': E.ui('piano'); break;
       case 'vinyl': E.ui('music'); break;
@@ -327,7 +327,7 @@ export class Interior implements SceneAPI {
       case 'hammock': E.play('sit', 5); heart(); E.ui('event', { type: 'room', text: 'is in the rooftop hammock under the lanterns' }); E.ui('night', 30); break;
       case 'sofa': E.play('sit', 5); heart(); E.sound('squish'); E.ui('event', { type: 'room', text: 'is on the living-room sofa, saving you a spot' }); break;
       case 'fire': E.play('sit', 3); E.fx('gold', p.x - 0.6, p.y + 0.6, p.z, 14); E.sound('sizzle'); E.toast('🔥 Toasty', 'The fireplace crackles softly'); break;
-      case 'games': E.ui('drawer', 'arcade'); break;
+      case 'games': E.play('sit', 4); E.sound('pop'); E.toast('🎲 Board game night', 'Best of three?'); break;
       case 'blanket': E.play('hug', 1.5); E.sound('squish'); heart(); E.toast('🧣 Cozy blanket', 'Big enough for two'); break;
       case 'guitar': E.play('wave', 1.6); [60, 64, 67, 72, 67, 64].forEach((n, i) => setTimeout(() => E.sound('harp', { rate: 2 ** ((n - 72) / 12) }), i * 160)); E.fx('heart', p.x, p.y + 1.6, p.z, 6); break;
     }

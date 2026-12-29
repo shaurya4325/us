@@ -52,7 +52,7 @@ check('Emote fan opens with 7 actions', await A.eval(`document.querySelectorAll(
 await shot('emote-fan');
 await A.eval(`[...document.querySelectorAll('.emote-fan .emo')].find(b=>b.textContent.includes('Hug'))?.click(); 1`); await sleep(900);
 check('Hug from the emote fan starts a moment', await A.eval(`!!document.querySelector('.moment')`));
-await shot('hug-moment'); await sleep(2600);
+await shot('hug-moment'); for (let i = 0; i < 60 && await A.eval('!!__us.moment'); i++) await sleep(300);
 await A.eval(`document.querySelector('.hotbar .dots').click(); 1`); await sleep(800);
 check('⋯ opens the inventory (shared pouch)', await A.eval(`!!document.querySelector('.panel.inventory') && document.querySelectorAll('.inventory .slotgrid .slot').length >= 27`));
 await shot('inventory');

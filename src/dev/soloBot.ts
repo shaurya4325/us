@@ -16,7 +16,7 @@ const MIRROR = ['hug', 'kiss', 'dance', 'hands', 'sit', 'swim', 'wave', 'pat', '
 export function startSoloBot(base: string, partner: Who) {
   const since = Date.now();
   let x = partner === 'shaurya' ? -0.7 : 0.7, z = 6, y = 0.5, yaw = 0, scene = 'over', t = 0;
-  const beat = () => setDoc(`${base}/state/${partner}`, { online: true, lastSeen: Date.now(), since, mood: 'happy' });
+  const beat = () => setDoc(`${base}/state/${partner}`, { online: true, playing: true, lastSeen: Date.now(), since, mood: 'happy' });
   beat();
   const hb = setInterval(beat, 3000);
   const mv = setInterval(() => {

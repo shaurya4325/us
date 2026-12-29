@@ -12,6 +12,7 @@ export type NodeKindId =
   | 'sakura' | 'silkbush' | 'pquartz' | 'nectar' | 'giantSakura'
   | 'azure' | 'mushroom' | 'sapvine' | 'moonrock' | 'geode'
   | 'shardrock' | 'skyquartz' | 'cotton' | 'meteor'
+  | 'maple' | 'pumpkin' | 'amberrock' | 'pine' | 'icespire' | 'frostbush'
   | 'seaglass' | 'pearl' | 'drift' | 'clay' | 'sandpile';
 
 export interface Part { geo: () => THREE.BufferGeometry; glow?: boolean; wind?: number; stump?: boolean; palette?: number[] }
@@ -113,6 +114,21 @@ export const KINDS: Record<NodeKindId, NodeKind> = {
   meteor: { label: 'Mine together', icon: '☄️', tool: 'pickaxe', needs: 'pickaxe', hp: 10, drops: { shard: 8, skyQuartz: 3, cotton: 2, gem: 2, star: 1 }, respawn: 20 * 60_000, col: 1.5, fx: 'gold', snd: 'clink', giant: true, scale: [1, 1],
     parts: [{ geo: () => new Kit().add(new THREE.TorusGeometry(2.3, 0.55, 6, 18), 0xa99bc4, 0, 0.1, 0, Math.PI / 2, 0, 0, 1, 1, 0.45).add(new THREE.DodecahedronGeometry(1.25, 1), 0x3a2f5c, 0, 0.9, 0, 0.3, 0.2, 0).build() },
       { geo: () => { const k = new Kit(); for (let i = 0; i < 8; i++) { const a = i * 0.8; k.add(new THREE.OctahedronGeometry(0.25, 0), 0xffffff, Math.cos(a) * 0.85, 1.0 + Math.sin(i * 2) * 0.5, Math.sin(a) * 0.85); } return k.build(); }, glow: true, palette: [0xfff0a0] }] },
+  /* ---- Amber Maple Hollow ---- */
+  maple: { label: 'Chop maple', icon: '🪓', tool: 'hatchet', hp: 5, drops: { mapleWood: 2 }, respawn: 90_000, col: 0.35, fx: 'leaf', snd: 'chop', tree: true, scale: [0.95, 1.35],
+    parts: [{ geo: trunk(1.6, 0.12, 0.2), palette: [0x7a5240] }, { geo: blob([[0.9, 0, 2.2, 0], [0.65, 0.6, 1.85, 0.25], [0.6, -0.55, 1.9, -0.2], [0.5, 0.1, 2.75, -0.1]]), wind: 0.05, palette: [0xe0742e, 0xd9502c, 0xf0a53a, 0xc9402c] }, { geo: stump, stump: true }] },
+  pumpkin: { label: 'Pick pumpkin', icon: '🎃', hp: 1, drops: { pumpkin: 1 }, respawn: 90_000, col: 0.3, fx: 'leaf', snd: 'pick', scale: [0.8, 1.3],
+    parts: [{ geo: () => { const k = new Kit(); for (let i = 0; i < 7; i++) k.ball(0.17, 0xf08a2c, Math.cos(i * 0.898) * 0.15, 0.19, Math.sin(i * 0.898) * 0.15, 0.85, 1.1, 0.85, 2); return k.cyl(0.025, 0.04, 0.13, 0x6f8a45, 0, 0.35).build(); } }] },
+  amberrock: { label: 'Mine amber', icon: '🔶', tool: 'pickaxe', needs: 'pickaxe', minTier: 1, hp: 5, drops: { amberGem: 1 }, bonus: [['stone', 0.6]], respawn: 140_000, col: 0.65, fx: 'gold', snd: 'crystal', scale: [0.9, 1.25],
+    parts: [{ geo: xtal(0xf2a03a, 0xffc46a, 0xe07f22, 0x9a8878) }] },
+  /* ---- Frostpine Hollow ---- */
+  pine: { label: 'Chop frostpine', icon: '🪓', tool: 'hatchet', hp: 5, drops: { pineWood: 2 }, respawn: 90_000, col: 0.35, fx: 'leaf', snd: 'chop', tree: true, scale: [0.95, 1.4],
+    parts: [{ geo: trunk(0.9, 0.12, 0.17), palette: [0x6a4a3c] }, { geo: () => { const k = new Kit(); for (let i = 0; i < 4; i++) { const r = 0.95 - i * 0.2, y = 1.0 + i * 0.52; k.add(new THREE.ConeGeometry(r, 0.95, 12), 0xffffff, 0, y, 0).add(new THREE.ConeGeometry(r * 0.72, 0.5, 12), 0xffffff, 0, y + 0.25, 0); } return k.build(); }, wind: 0.02, palette: [0x4f8a78, 0x5d9a86, 0x86b3a6, 0xc4dcdc] }, { geo: stump, stump: true }] },
+  icespire: { label: 'Mine ice', icon: '❄️', tool: 'pickaxe', needs: 'pickaxe', minTier: 2, hp: 5, drops: { iceCrystal: 1 }, bonus: [['stone', 0.4]], respawn: 140_000, col: 0.6, fx: 'crystal', snd: 'crystal', scale: [0.95, 1.4],
+    parts: [{ geo: xtal(0xbfe6ff, 0xe4f6ff, 0x9fd0f5, 0xdce8f4) }] },
+  frostbush: { label: 'Pick frostberries', icon: '🫐', hp: 1, drops: { frostBerry: 2 }, respawn: 75_000, col: 0.3, fx: 'spark', snd: 'pick', scale: [0.85, 1.2],
+    parts: [{ geo: blob([[0.34, 0, 0.3, 0], [0.26, 0.28, 0.26, 0.1], [0.24, -0.26, 0.24, -0.08]], 0.8), wind: 0.1, palette: [0xa9c9c4, 0xc4dedb] },
+      { geo: () => { const k = new Kit(); for (let i = 0; i < 7; i++) k.ball(0.055, 0xffffff, Math.cos(i * 0.9) * 0.3, 0.4 + (i % 3) * 0.07, Math.sin(i * 0.9) * 0.28, 1, 1, 1, 0); return k.build(); }, palette: [0x5a6fd6, 0x4a5cc0] }] },
   /* ---- Crystal Dew Lagoon ---- */
   seaglass: { label: 'Pick up sea-glass', icon: '🧊', hp: 1, drops: { seaGlass: 1 }, respawn: 60_000, col: 0, fx: 'splash', snd: 'sparkle', scale: [0.9, 1.2],
     parts: [{ geo: () => { const k = new Kit(); for (let i = 0; i < 6; i++) k.add(new THREE.DodecahedronGeometry(0.08 + (i % 3) * 0.03, 0), 0xffffff, Math.cos(i * 1.2) * 0.25, 0.05, Math.sin(i * 1.2) * 0.25, i, i, 0, 1, 0.55, 1); return k.build(); }, glow: true, palette: [0x8ff0e6, 0xa8e6ff, 0xc8ffd8] }] },
@@ -134,6 +150,8 @@ export const SPAWNS: Record<Exclude<BiomeId, 'prairie'>, [NodeKindId, number, nu
     ['sapvine', 10, 4, 9, 4, 1.6], ['sapvine', -12, -12, 6, 2, 1.6], ['moonrock', -2, 13, 9, 3, 1.8], ['moonrock', 13, -9, 6, 2, 1.8]],
   cliffs: [['shardrock', -6, 4, 14, 5, 1.8], ['shardrock', 9, -6, 8, 3, 1.8], ['skyquartz', -9, -7, 8, 3, 1.6], ['skyquartz', 10, 8, 6, 2, 1.6],
     ['cotton', 2, 10, 14, 6, 1.4], ['cotton', -12, 0, 6, 3, 1.4]],
+  amber: [['maple', -4, -5, 14, 8, 2.1], ['maple', 5, 6, 13, 8, 2.1], ['pumpkin', 0, 0, 22, 7, 1.6], ['amberrock', 7, -5, 10, 3, 1.7], ['amberrock', -7, 7, 9, 2, 1.7]],
+  frost: [['pine', -4, -5, 14, 9, 2.0], ['pine', 5, 6, 13, 8, 2.0], ['icespire', -6, 6, 11, 3, 1.7], ['icespire', 7, -6, 10, 2, 1.7], ['frostbush', 0, 0, 22, 7, 1.5]],
   lagoon: [['seaglass', 0, 0, 30, 9, 2.0], ['pearl', 0, 2, 22, 6, 2.2], ['drift', 0, -4, 34, 6, 2.5], ['clay', 0, 0, 30, 5, 2.2], ['sandpile', 0, -6, 30, 6, 2.0]],
 };
 /** giant co-op nodes (world coords) */
