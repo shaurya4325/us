@@ -207,17 +207,6 @@ body.cine .hud, body.cine .compass, body.cine .biome-banner { opacity: 0 !import
 .dl { position: absolute; inset: 0; overflow-y: auto; touch-action: pan-y; display: flex; flex-wrap: wrap; align-content: center; justify-content: center; align-items: center; gap: 36px; padding: 24px; }
 .dl-code { padding: 20px; border-radius: 28px; background: var(--m-surface); }
 
-/* ---------- main screen ---------- */
-.gate.title { padding: 16px; }
-.title-card { margin: auto; width: min(420px, 100%); background: var(--m-surface); border-radius: 28px; padding: 26px 28px; display: flex; flex-direction: column; gap: 8px; }
-.title-card .lede { margin: 0 0 6px; color: var(--m-ink2); }
-.title-card .field { width: 100%; min-height: 46px; }
-.title-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 8px; }
-.title-btns .cta { grid-column: 1 / -1; margin: 0; }
-.title-btns .btn:last-child:nth-child(2) { grid-column: 1 / -1; }
-.title-card .fine { margin: 4px 0 0; text-align: center; font-size: 13.5px; color: var(--m-ink2); }
-@media (max-height: 420px) { .title-card { padding: 16px 24px; gap: 5px; } }
-
 /* ---------- map ---------- */
 .mapbtn { left: calc(var(--l) + 14px); top: calc(var(--t) + 68px); width: 48px; height: 48px; display: grid; place-items: center; border-radius: 18px; background: var(--m-surface); color: var(--m-ink); box-shadow: var(--lift); z-index: 24; }
 .mapbtn:active { transform: scale(0.94); }
@@ -255,3 +244,100 @@ body.cine .hud, body.cine .compass, body.cine .biome-banner { opacity: 0 !import
 .keys-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; } .keys-list kbd { display: inline-block; min-width: 26px; padding: 3px 7px; margin-right: 6px; text-align: center; border-radius: 8px; background: var(--m-step); font: 800 12px/1.3 var(--m-font); }
 
 .barpick { --slot: 44px; flex: 1 0 100%; display: flex; align-items: center; gap: 8px; } .barpick .slot { background: var(--m-surface); } .barpick .slot .k { display: block; position: static; }
+
+/* ==================== MAIN SCREEN (title) ====================
+   .ts is the living picture (src/ui/TitleScene.tsx). Rule: only transform and opacity animate, nothing is blurred,
+   and every loop pauses while the app is hidden or the phone asks for less motion. */
+.ts { --sky: linear-gradient(#8fd0f0, #cdeaf4 48%, #ffe9f0 82%, #fff4e8); --say: #3a2330; position: absolute; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; background: var(--sky); contain: strict; }
+.ts-dawn { --sky: linear-gradient(#b3bff0, #f3cfdc 46%, #ffdcc6 78%, #fff0d8); }
+.ts-dusk { --sky: linear-gradient(#a79de2, #eeaec6 46%, #ffc6a4 78%, #ffe2ae); }
+.ts-night { --sky: linear-gradient(#1b2350, #333c7c 52%, #5d5a9e 84%, #8a78b4); --say: #fff1f6; }
+.ts > img, .ts > i, .ts-home { opacity: 0; transition: opacity 0.9s ease-out; }
+.ts.in > img, .ts.in > i, .ts.in .ts-home { opacity: 1; }
+.ts img, .ts i { position: absolute; display: block; user-select: none; }
+.ts *, .ts *::before { animation: 0s linear var(--go) infinite; }
+.ts.away *, .ts.away *::before { animation-play-state: paused !important; }
+
+.ts-orb { position: absolute; right: 7%; top: -16vh; width: 62vh; height: 62vh; background: radial-gradient(closest-side, #fffdf2 0 29%, rgba(255, 246, 214, 0.55) 31%, rgba(255, 246, 214, 0) 96%); }
+.ts-dawn .ts-orb { top: 34vh; right: 2%; } .ts-dusk .ts-orb { top: 26vh; right: 0; background: radial-gradient(closest-side, #fff3d4 0 33%, rgba(255, 226, 170, 0.6) 35%, rgba(255, 210, 160, 0) 96%); }
+.ts-night .ts-orb { top: -14vh; background: radial-gradient(closest-side, #fff8e6 0 21%, rgba(214, 218, 255, 0.34) 22.5%, rgba(190, 198, 255, 0) 90%); }
+.ts .ts-stars { position: absolute; inset: 0 0 35% 0; animation-name: ts-twinkle; animation-duration: 5s; animation-direction: alternate;
+  background: radial-gradient(1.5px 1.5px at 22px 34px, #fff, transparent), radial-gradient(1px 1px at 96px 88px, #dfe4ff, transparent), radial-gradient(1.8px 1.8px at 158px 20px, #fff3cf, transparent), radial-gradient(1px 1px at 190px 128px, #fff, transparent) 0 0 / 220px 160px; background-size: 220px 160px; }
+.ts .ts-stars.b { background-size: 310px 210px; animation-duration: 7.5s; animation-delay: calc(var(--go) - 4s); }
+
+/* our island: the picture frame is 1360 x 1120 and the parts inside are placed in % of it */
+.ts .ts-home { --h: min(114vh, 70vw); position: absolute; height: var(--h); width: calc(var(--h) * 1.2143); right: calc(var(--rt) + 1vw - var(--h) * 0.13); top: calc(50% - var(--h) * 0.415); animation-name: ts-bob; animation-duration: 11s; animation-timing-function: ease-in-out; animation-direction: alternate; }
+.ts .ts-tree { transform-origin: 48% 98%; animation-name: ts-sway; animation-duration: 5.5s; animation-timing-function: ease-in-out; animation-direction: alternate; }
+.ts .ts-pair { transform-origin: 50% 98%; animation-name: ts-breathe; animation-duration: 1.9s; animation-timing-function: ease-in-out; animation-direction: alternate; }
+.ts .ts-glint { left: 24.5%; top: 47.2%; width: 9%; height: 1.5%; border-radius: 50%; background: radial-gradient(closest-side, rgba(255, 255, 255, 0.85), transparent); animation-name: ts-glint; animation-duration: 6s; animation-timing-function: ease-in-out; animation-direction: alternate; }
+.ts .ts-glow { aspect-ratio: 1; border-radius: 50%; background: radial-gradient(closest-side, rgba(255, 214, 140, 0.7), rgba(255, 190, 120, 0.22) 45%, transparent); animation-name: ts-lamp; animation-duration: 3.4s; animation-delay: calc(var(--go) + var(--d)); animation-timing-function: ease-in-out; animation-direction: alternate; }
+.ts-dawn .ts-glow { display: none; }
+
+/* the neighbours, further away: smaller, slower */
+.ts .ts-isle { animation-name: ts-float; animation-timing-function: ease-in-out; animation-direction: alternate; }
+.ts .i1 { height: 30vh; left: 43%; top: 9vh; animation-duration: 13s; }
+.ts .i2 { height: 22vh; right: 1.5%; top: 21vh; animation-duration: 16s; animation-delay: calc(var(--go) - 6s); }
+.ts .i3 { height: 22vh; left: 46%; bottom: 2vh; animation-duration: 14.5s; animation-delay: calc(var(--go) - 9s); }
+
+.ts .ts-cloud { left: 0; animation-name: ts-drift; }
+.ts .c1 { height: 11vh; top: 5vh; animation-duration: 120s; animation-delay: calc(var(--go) - 78s); }
+.ts .c2 { height: 17vh; top: -3vh; animation-duration: 95s; animation-delay: calc(var(--go) - 38s); }
+.ts .c3 { height: 13vh; bottom: 3vh; animation-duration: 76s; animation-delay: calc(var(--go) - 50s); }
+.ts .c4 { height: 27vh; bottom: -14vh; animation-duration: 64s; animation-delay: calc(var(--go) - 20s); }
+
+.ts .ts-petal { top: 0; width: 15px; height: 15px; background: url(./ui/title/petal.svg) center / contain no-repeat; animation-name: ts-fall; animation-duration: var(--t); animation-delay: calc(var(--go) + var(--d)); }
+.ts .ts-lantern { top: 0; width: 46px; height: 54px; background: url(./ui/title/lantern.svg) center / contain no-repeat; animation-name: ts-rise; animation-duration: var(--t); animation-delay: calc(var(--go) + var(--d)); }
+.ts .ts-fly { width: 16px; height: 16px; background: radial-gradient(closest-side, #fffbe0 0 18%, rgba(255, 236, 140, 0.55) 28%, transparent); animation-name: ts-fly; animation-duration: var(--t); animation-delay: calc(var(--go) + var(--d)); animation-timing-function: ease-in-out; animation-direction: alternate; }
+
+@keyframes ts-bob { from { transform: translate3d(-0.5vw, -1.1vh, 0); } to { transform: translate3d(0.5vw, 1.1vh, 0); } }
+@keyframes ts-float { from { transform: translate3d(-0.7vw, 1.6vh, 0); } to { transform: translate3d(0.7vw, -1.6vh, 0); } }
+@keyframes ts-sway { from { transform: rotate(-0.9deg); } to { transform: rotate(0.9deg); } }
+@keyframes ts-breathe { from { transform: scale(1, 1); } to { transform: scale(0.996, 1.014); } }
+@keyframes ts-glint { from { opacity: 0.15; transform: translateX(0); } to { opacity: 0.8; transform: translateX(45%); } }
+@keyframes ts-lamp { from { opacity: 0.7; } to { opacity: 1; } }
+@keyframes ts-twinkle { from { opacity: 0.35; } to { opacity: 1; } }
+@keyframes ts-drift { from { transform: translate3d(-90vh, 0, 0); } to { transform: translate3d(calc(100vw + 10vh), 0, 0); } }
+@keyframes ts-fall { 0% { transform: translate3d(9vw, -8vh, 0) rotate(0) scale(var(--s)); } 30% { transform: translate3d(3vw, 26vh, 0) rotate(130deg) scale(var(--s)); } 60% { transform: translate3d(-1vw, 62vh, 0) rotate(220deg) scale(var(--s)); } 100% { transform: translate3d(-10vw, 106vh, 0) rotate(400deg) scale(var(--s)); } }
+@keyframes ts-rise { 0% { transform: translate3d(0, 105vh, 0) scale(var(--s)); } 50% { transform: translate3d(2.5vw, 42vh, 0) scale(var(--s)); } 100% { transform: translate3d(-1vw, -20vh, 0) scale(var(--s)); } }
+@keyframes ts-fly { 0% { opacity: 0; transform: translate3d(0, 0, 0); } 40% { opacity: 1; } 70% { opacity: 0.25; } 100% { opacity: 0.9; transform: translate3d(3.5vw, -8vh, 0); } }
+
+/* the menu itself: no card, chunky buttons straight on the sky */
+.app .gate.title { display: block; padding: 0; }
+.title-card { position: absolute; z-index: 1; left: calc(var(--l) + clamp(22px, 5vw, 110px)); top: 0; bottom: 0; width: clamp(292px, 25vw, 400px); display: flex; flex-direction: column; justify-content: center; padding: calc(var(--t) + 8px) 0 calc(var(--b) + 8px); }
+.title-card .wordmark { line-height: 0; }
+.logo { width: auto; height: clamp(104px, 29vh, 236px); margin-left: -4px; overflow: visible; font-family: var(--m-font); }
+.title-card .lede { margin: 6px 0 14px; font: 800 clamp(14px, 1.9vh, 18px)/1.35 var(--m-font); color: var(--m-ink); }
+.ts-night ~ .title-card .lede { color: #fff1f6; }
+.title-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 10px; }
+.title-btns .cta { grid-column: 1 / -1; height: clamp(60px, 9vh, 76px); margin: 0; gap: 10px; font-size: clamp(23px, 3.2vh, 28px); background: linear-gradient(#d3527f, #bb3c69); box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.35), 0 5px 0 #8f2a51; }
+.title-btns .cta:hover { background: linear-gradient(#c94875, #ad3962); }
+.app .title-btns .btn { min-height: clamp(48px, 6.4vh, 58px); padding: 0 12px; font: 800 clamp(15px, 2vh, 18px) var(--m-font); background: #fff; color: var(--m-ink); box-shadow: 0 4px 0 #dcb7c7; }
+.app .title-btns .btn:hover { background: #fff5f8; }
+.title-btns .btn:last-child:nth-child(2) { grid-column: 1 / -1; }
+.title-btns .cta:active { transform: translateY(4px); box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.35), 0 1px 0 #8f2a51; }
+.app .title-btns .btn:active { transform: translateY(3px); box-shadow: 0 1px 0 #dcb7c7; }
+/* the two of us, top right as in the game */
+.title-us { position: absolute; z-index: 1; right: calc(var(--rt) + 16px); top: calc(var(--t) + 14px); display: flex; align-items: center; gap: 10px; padding: 5px 18px 5px 5px; border-radius: 999px; background: #fff; }
+.title-pics { display: flex; }
+.title-pic { width: 46px; height: 46px; border-radius: 999px; overflow: hidden; display: grid; place-items: center; background: var(--m-step); border: 3px solid var(--tint); font: 800 18px var(--m-font); color: var(--m-ink); }
+.title-pic + .title-pic { margin-left: -9px; outline: 3px solid #fff; }
+.title-pic img { width: 100%; height: 100%; object-fit: cover; }
+.title-us:not(.on) .title-pic + .title-pic img { opacity: 0.55; }
+.title-say { display: inline-flex; align-items: center; gap: 7px; font: 800 14px var(--m-font); color: var(--m-ink); }
+.title-say i { width: 9px; height: 9px; border-radius: 99px; background: #c9a9b7; } .title-us.on .title-say i { background: var(--m-here); }
+
+/* the waiting room and the passcode screen stand in the same sky */
+.app.menu .gate:not(.title) { justify-items: start; padding-left: calc(var(--l) + clamp(22px, 5vw, 110px)); }
+.gate-card { position: relative; z-index: 1; width: min(436px, 100%); }
+.gate-btns { display: flex; justify-content: center; gap: 10px; margin-top: 4px; }
+.gate-btns .cta, .app .gate-btns .btn { margin: 0; height: 48px; padding: 0 20px; white-space: nowrap; }
+.app.menu .menubar .wordmark { padding: 9px 14px; border-radius: 999px; background: #fff; }
+.app.menu .menubar .tabs-pill, .app.menu .menubar .roundb { background: #fff; } .app.menu .tabp.on { background: var(--m-accent-soft); color: #a92f5c; }
+.app .pair, .pair { background: url(./ui/title/day/home.webp) right -9vh bottom -7vh / auto 78vh no-repeat, url(./ui/title/day/azure.webp) 7% 12vh / auto 34vh no-repeat, url(./ui/title/day/cloudA.webp) 3% 88vh / auto 20vh no-repeat, linear-gradient(#8fd0f0, #cdeaf4 48%, #ffe9f0 82%, #fff4e8); }
+
+@media (prefers-reduced-motion: reduce) { .ts *, .ts *::before { animation-play-state: paused !important; } }
+/* the picture fills its circle (as a grid item its own height would stretch the row and push the face out of view) */
+.title-pic, .person .avatar { position: relative; }
+.title-pic img, .person .avatar img { position: absolute; inset: 0; }
+.app:has(.gate.title) .toasts { left: auto; right: calc(var(--rt) + 16px); transform: none; width: min(340px, 44vw); top: calc(var(--t) + 78px); }
+.app .portrait .mono { background: var(--m-step); color: var(--m-ink); font: 800 26px var(--m-font); }

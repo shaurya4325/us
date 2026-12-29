@@ -14,8 +14,11 @@ export const MOODS: Mood[] = [
 ];
 export const moodById = (id?: string) => MOODS.find((m) => m.id === id) ?? MOODS[2];
 
+// The photos this build really has (listed by vite.config.ts), so a copy built without them shows initials, never a broken picture.
+declare const __PHOTOS__: string[];
+const HAVE = new Set(typeof __PHOTOS__ === 'undefined' ? [] : __PHOTOS__);
 const P = (who: Who, mood: MoodId, n: number) =>
-  Array.from({ length: n }, (_, i) => `${import.meta.env.BASE_URL}photos/${who}/${who}-${mood}-${i + 1}.webp`);
+  Array.from({ length: n }, (_, i) => `${who}/${who}-${mood}-${i + 1}.webp`).filter((f) => HAVE.has(f)).map((f) => `${import.meta.env.BASE_URL}photos/${f}`);
 
 // Local photos in public/photos/<who>/. Add files + bump the counts to grow a mood.
 export const MOOD_PHOTOS: Record<Who, Partial<Record<MoodId, string[]>>> = {
@@ -29,14 +32,10 @@ export const MOOD_PHOTOS: Record<Who, Partial<Record<MoodId, string[]>>> = {
   },
 };
 
-// Builds are downloadable by anyone, so the game shows initials unless a player uploads a picture.
-// A private build can bring its own mood photos back with VITE_PHOTOS=1.
-const PHOTOS = import.meta.env.VITE_PHOTOS === '1';
 /** Photo for a person's mood with clean fallbacks: exact mood → chill → any photo → uploaded cutout → null (monogram). */
 export function moodPhoto(who: Who, mood: string | undefined, cutout?: string, seed = 0): string | null {
-  if (!PHOTOS) return cutout ?? null;
   const set = MOOD_PHOTOS[who];
-  const list = set[mood as MoodId] ?? set.chill ?? Object.values(set).flat();
-  if (list && list.length) return list[seed % list.length];
+  const list = [set[mood as MoodId], set.chill, Object.values(set).flat()].find((l) => l?.length);
+  if (list) return list[seed % list.length];
   return cutout ?? null;
 }

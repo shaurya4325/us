@@ -12,7 +12,7 @@
     "appId": "com.shaurya.us.pc",
     "directories": { "output": "../release/pc" },
     "files": ["main.cjs", "preload.cjs", "package.json"],
-    "extraResources": [{ "from": "../dist", "to": "game", "filter": ["**/*", "!photos/**"] }],
+    "extraResources": [{ "from": "../dist", "to": "game", "filter": ["**/*"] }],
     "electronLanguages": ["en-US"],
     "win": { "icon": "icon.png" },
     "nsis": { "oneClick": true, "perMachine": false, "artifactName": "us-pc-setup.exe", "shortcutName": "us!!" },

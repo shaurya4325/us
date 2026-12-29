@@ -79,7 +79,7 @@ npm run build && cd desktop && npm install && node node_modules/electron/install
 
 `tools/release.mjs` builds and publishes both the APK and the Windows files (`--no-pc` skips Windows). The exe is not code-signed, so Windows SmartScreen warns the first time.
 
-Personal photos in `public/photos/` are left out of every build unless you build with `VITE_PHOTOS=1`.
+Personal photos in `public/photos/` are git-ignored, but a build made on a computer that has them **includes them** (they are the portraits that follow each person's mood). So an APK or exe from `tools/release.mjs` carries them, and anyone who can download that release can open them. Built without the folder (a fresh clone, the GitHub workflow), the game shows an uploaded cutout or the person's initial instead.
 
 ## Where things live
 
