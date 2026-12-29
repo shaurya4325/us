@@ -12,7 +12,7 @@ The world is a pastel archipelago of five biomes joined by land bridges:
 Around the world you'll find:
 - ruins sealed by twin runes, Two-Key chests, giant co-op nodes, twin braziers and a light-beam bridge;
 - a homestead camp with a Crafting Table, Furnace, Anvil, Loom, Hearth and Keepsake Chest;
-- a Minecraft-style hotbar, with ⋯ to open the shared pouch and hold-a-slot for the tool wheel;
+- a Minecraft-style hotbar, with a rose button to open the shared pouch and hold-a-slot for the tool wheel;
 - an emote button for the couple actions;
 - daily co-op quests that pay Love Stars.
 
@@ -22,12 +22,15 @@ Around the world you'll find:
 npm install
 npx vite --mode demo --port 5199     # demo mode: no Firebase, data stays in this browser
 # open  http://localhost:5199/?awake   and   http://localhost:5199/?as=shaurya&awake   in two windows
-node tools/test-all.mjs out/          # full two-phone sweep (51 checks): gathering, crafting, panels, 12 rooms, every
+node tools/test-all.mjs out/          # full two-phone sweep (53 checks): gathering, crafting, panels, 12 rooms, every
                                       # interior object, couple actions, drawers, mood/poke sync, disconnect
 node tools/test-expansion.mjs out/    # solo sweep (41 checks + screenshots): every biome & ruin, draw calls < 80, hotbar,
                                       # inventory, tool wheel, emotes, stations, runes, chests, giants, bridges, gifts
 node tools/test-coop.mjs out/         # shorter two-phone run: gate → countdown → world → build → interior → disconnect
 node tools/test-ui.mjs out/           # drawers, Creator Studio → update modal, QR page
+node tools/test-graphics.mjs out/ low # every biome on one graphics level (low, medium or high)
+node tools/shoot-ui.mjs out/ 800 360  # photographs the in-game screen and measures button sizes and gaps
+node tools/shoot-characters.mjs out/ hug,dance,night high   # photographs poses, scenes and light
 node tools/test-cutout.mjs            # checks the bundled background-removal model runs with no CDN requests
 ```
 
@@ -51,7 +54,7 @@ cd android && JAVA_HOME="C:/Program Files/Unity/Hub/Editor/6000.0.85f1/Editor/Da
 
 The build uses the Android SDK that ships with Unity (`android/local.properties`). The SDK there only has build-tools 36, so `android/build.gradle` sets that version.
 
-**Keep `android/release.keystore`.** Its password is `us-4325-love` and git ignores the file. Updates only install over the old app when they are signed with this same key.
+**Keep `android/release.keystore`.** Its password is in `android/keystore.properties`. Git ignores both files, so back them up together. Updates only install over the old app when they are signed with this same key.
 
 ## Where things live
 
@@ -73,8 +76,16 @@ The build uses the Android SDK that ships with Unity (`android/local.properties`
 | Interior: room layouts, hallways, stairs | `src/world/interior.ts` (`LAYOUT`) |
 | Engine: camera, joystick, physics, love meter, fade, adaptive DPR | `src/world/engine.ts` |
 | Live link (WebRTC peer-to-peer, Firestore fallback) | `src/world/net.ts` |
-| Blocky pixel theme (fonts, textures, panels) | `src/theme-block.css`, textures from `tools/make_blocks.py` |
-| Character looks | `src/config/people.ts` and `src/world/chibi.ts` |
+| Colours, type, menu, drawers and panels | `src/theme-menu.css` |
+| In-game screen (HUD) | `src/theme-world.css`, `src/ui/shell.tsx`, `src/ui/ToolArt.tsx` (tool pictures drawn from the 3D tools) |
+| Characters: models | `tools/blender/make_characters.py` → `public/models/*.glb` |
+| Characters: movement, hair and scarf physics | `src/world/rig.ts` |
+| Couple scenes (camera shots, timing) | `src/world/cutscene.ts` |
+| Time of day, lamps | `src/world/daylight.ts` (16-minute day; `?tod=0..1` pins it) |
+| AO, volumetric shadows, bloom, depth of field, grading | `src/world/post.ts` |
+| Kickable balls | `src/world/toys.ts` |
+| Surface scans | `tools/make_textures.py` → `public/tex/` |
+| Names and capes | `src/config/people.ts` |
 | Card text for all games (keep it sweet) | `src/config/content.ts` |
 | Mood photos | `public/photos/<who>/<who>-<mood>-N.webp` and `src/config/moodPhotos.ts` |
 | Offline cutout model | `public/imgly/` (ISNet quint8 + ONNX runtime) |
@@ -91,7 +102,7 @@ All data lives in Firestore project `anniversay`, under `us/{sha256(partner code
 - `shared/updates`: Creator Studio updates.
 - `live/{who}` and `rtc/session`: the live co-op link.
 
-Music is by Kevin MacLeod (incompetech.com) under CC BY 4.0. The credit is shown in Settings and the Vinyl Player. All sound effects are CC0 samples.
+Music is by Kevin MacLeod (incompetech.com) under CC BY 4.0. The credit is shown in Settings and the Vinyl Player. All sound effects are CC0 samples. Surface scans (grass, rock, bark, knit, wood and others) are from Poly Haven, CC0. Icons are Lucide (ISC).
 
 The rules are in `firestore.us.rules`. Add them to the main rules file and deploy, or live sync shows "blocked".
 
@@ -123,4 +134,4 @@ The solo test copy (`com.shaurya.us.test`, label "us!! test", bot partner) build
 Add two repo secrets:
 
 - `US_KEYSTORE_B64`: run `base64 -w0 android/release.keystore` and paste the output.
-- `US_KS_PASS` (optional).
+- `US_KS_PASS`: the password from `android/keystore.properties`.

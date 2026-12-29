@@ -7,7 +7,8 @@ import {
   type BiomeId, type Surface,
 } from '../data/biomes';
 import { BLOCKS, dayKey } from '../data/craftingRegistry';
-import { Kit, addLights, basic, disposeTree, labelSprite, mat, pbr, rand, seeThrough, softDot, waterMaterial, windy } from './gfx';
+import { SKY } from './daylight';
+import { Kit, LIGHT, addLights, basic, disposeTree, labelSprite, mat, pbr, rand, seeThrough, softDot, waterMaterial, windy } from './gfx';
 import { Q } from './quality';
 import { CABLE_COST, ROOMS, canAfford, costText, item, negate, type RoomCell } from './catalog';
 import { GIANTS, KINDS, SPAWNS, type NodeKindId, type Part } from './nodes';
@@ -105,6 +106,8 @@ export class Overworld implements SceneAPI {
       B.sky.forEach((c, i) => { this.col.set(c); this.skyTarget[i].r += this.col.r * k; this.skyTarget[i].g += this.col.g * k; this.skyTarget[i].b += this.col.b * k; });
       this.nearT += B.fogNear * k; this.farT += B.fogFar * k;
     }
+    // the time of day washes over the biome's own sky
+    if (Q.pbr) { this.skyTarget.forEach((c, i) => c.lerp(SKY.tint[i], SKY.mix)); this.fogTarget.lerp(this.col.copy(SKY.tint[1]).lerp(SKY.tint[2], 0.4), SKY.mix * 0.9); }
   }
 
   /* ---------------- resource nodes ---------------- */
@@ -159,7 +162,7 @@ export class Overworld implements SceneAPI {
       if (part.glow) return glow;
       const surf = part.wind ? 'foliage' : K.tree || part.stump ? 'bark' : ['stone', 'crystal', 'gold'].includes(K.fx) ? 'stone' : 'plain';
       const key = surf + (part.wind ?? '');
-      if (!mats.has(key)) { const m0 = pbr(surf as any); mats.set(key, seeThrough(part.wind ? windy(m0, this.uTime, part.wind) : m0)); }
+      if (!mats.has(key)) { const m0 = pbr(surf as any, part.wind && Q.pbr ? { side: THREE.DoubleSide } : {}); mats.set(key, seeThrough(part.wind ? windy(m0, this.uTime, part.wind) : m0)); }
       return mats.get(key)!;
     };
     for (const [key, ns] of byKey) {
@@ -258,10 +261,12 @@ export class Overworld implements SceneAPI {
       const oc = new THREE.OrthographicCamera(-rad, rad, rad, -rad, 0.1, rad * 6);
       oc.quaternion.copy(cam.quaternion); oc.position.copy(c).add(new THREE.Vector3(0, 0, rad * 3).applyQuaternion(cam.quaternion)); oc.updateMatrixWorld();
       const rt = new THREE.WebGLRenderTarget(128, 128); rt.texture.generateMipmaps = true; rt.texture.minFilter = THREE.LinearMipmapLinearFilter;
-      r.setRenderTarget(rt); r.setClearColor(0x000000, 0); r.clear(); r.render(tmp, oc);
+      r.setRenderTarget(rt); r.setClearColor(K.parts[1]?.palette?.[0] ?? 0x88aa66, 0);   // leaf-coloured edges, no dark fringe
+      r.clear(); r.render(tmp, oc);
       tmp.traverse((o: any) => { if (o.isMesh) (o.material as THREE.Material).dispose(); });
       const quad = new THREE.PlaneGeometry(rad * 2, rad * 2);
       const mesh = new THREE.InstancedMesh(quad, new THREE.MeshBasicMaterial({ map: rt.texture, alphaTest: 0.45, transparent: false }), set.nodes.length);
+      (mesh.material as THREE.MeshBasicMaterial).color = LIGHT.day.value;   // shared: far trees follow the time of day
       mesh.visible = false; this.streamer.groups[set.biome].add(mesh);
       set.imp = { mesh, c, rt }; set.dirty = true;
     }
@@ -281,11 +286,11 @@ export class Overworld implements SceneAPI {
       k.add(new THREE.CylinderGeometry(0.32, 0.32, 0.02, 10, 1, false, 0, 5.6), 0x7cc47f, POND.x + Math.cos(a) * rr, -0.06, POND.z + Math.sin(a) * rr);
       if (i % 2 === 0) k.ball(0.08, 0xffb3d4, POND.x + Math.cos(a) * rr, 0.0, POND.z + Math.sin(a) * rr, 1, 0.6, 1, 0);
     }
-    for (let i = 0; i < 6; i++) { const x = PLOT.x - 0.4 * i, z = PLOT.z + 6.4 + i * 0.9; k.add(new THREE.CylinderGeometry(0.42, 0.42, 0.05, 8), 0xf0e6dc, x, H(x, z) + 0.02, z); }
+    for (let i = 0; i < 6; i++) { const x = PLOT.x - 0.4 * i, z = PLOT.z + 6.4 + i * 0.9; k.strip('moss').add(new THREE.CylinderGeometry(0.4, 0.44, 0.07, 14), 0xe4dccf, x, H(x, z) + 0.02, z); }
     // soft stone paths from the spawn to each land bridge
-    for (const [tx, tz] of [[21, 1], [-21, -1], [1, -21], [-1, 21]]) for (let i = 3; i < 11; i++) { const x = (tx * i) / 11, z = (tz * i) / 11 + (tz === 0 ? 6 * (1 - i / 11) : 0); k.add(new THREE.CylinderGeometry(0.36, 0.38, 0.05, 8), 0xf0e6dc, x + Math.sin(i) * 0.3, H(x, z) + 0.02, z); }
+    for (const [tx, tz] of [[21, 1], [-21, -1], [1, -21], [-1, 21]]) for (let i = 3; i < 11; i++) { const x = (tx * i) / 11, z = (tz * i) / 11 + (tz === 0 ? 6 * (1 - i / 11) : 0); k.strip('moss').add(new THREE.CylinderGeometry(0.35, 0.39, 0.07, 14), 0xe4dccf, x + Math.sin(i) * 0.3, H(x, z) + 0.02, z); }
     const hy = H(HOPPER.x, HOPPER.z);
-    k.box(1.1, 0.7, 1.1, 0xb98057, HOPPER.x, hy, HOPPER.z).add(new THREE.CylinderGeometry(0.75, 0.3, 0.6, 8, 1, true), 0xf5a3c7, HOPPER.x, hy + 1.0, HOPPER.z)
+    k.strip('planks').box(1.1, 0.7, 1.1, 0xb98057, HOPPER.x, hy, HOPPER.z).add(new THREE.CylinderGeometry(0.75, 0.3, 0.6, 8, 1, true), 0xf5a3c7, HOPPER.x, hy + 1.0, HOPPER.z)
       .cyl(0.05, 0.05, 1.6, 0x8a5a3c, HOPPER.x + 0.5, hy, HOPPER.z + 0.5).ball(0.12, 0xfff07a, HOPPER.x + 0.5, hy + 1.7, HOPPER.z + 0.5);
     const ny = H(NEST.x, NEST.z);
     k.add(new THREE.TorusGeometry(0.9, 0.28, 6, 14), 0xc79a6b, NEST.x, ny + 0.2, NEST.z, Math.PI / 2).ball(0.55, 0xfff1f6, NEST.x, ny + 0.15, NEST.z, 1.4, 0.4, 1.4)
@@ -323,7 +328,7 @@ export class Overworld implements SceneAPI {
   }
   private rebuildStations() {
     for (const m of [this.stationMesh, this.ghostMesh]) if (m) { m.parent?.remove(m); m.geometry.dispose(); (m.material as THREE.Material).dispose(); }
-    const k = new Kit(true).strip('planks'), g = new Kit(), gh = new Kit();
+    const k = new Kit(true).strip('planks'), g = new Kit(false, true), gh = new Kit();
     for (const [id, p] of Object.entries(CAMP)) {
       if (id === 'board') continue;
       const built = id === 'table' || !!this.world.stations?.[id];
@@ -337,7 +342,7 @@ export class Overworld implements SceneAPI {
   }
   private rebuildDecor() {
     disposeTree(this.decorMesh); this.decorMesh.clear();
-    const k = new Kit(), g = new Kit();
+    const k = new Kit(), g = new Kit(false, true);
     for (const d of Object.values(this.world.decor ?? {})) if (d && d.s === 'over') addDecor(k, g, d);
     if (k.parts.length) this.decorMesh.add(Object.assign(new THREE.Mesh(k.build(), pbr('trim')), { castShadow: Q.shadows }));
     if (g.parts.length) this.decorMesh.add(new THREE.Mesh(g.build(), basic(0xffffff, { vertexColors: true })));
@@ -372,7 +377,7 @@ export class Overworld implements SceneAPI {
       this.house.add(new THREE.Mesh(k.build(), mat()));
       return;
     }
-    const k = new Kit(true), glow = new Kit(), top = new Map<string, number>();
+    const k = new Kit(true), glow = new Kit(false, true), top = new Map<string, number>();
     for (const c of rooms) top.set(`${c.gx},${c.gz}`, Math.max(top.get(`${c.gx},${c.gz}`) ?? 0, c.lv));
     for (const c of rooms) {
       const [x, z] = cellPos(c), R = ROOMS[c.type], y = 0.3 + c.lv * 2.2, w = CELL - 0.3, wall = this.world.paint?.[c.id]?.wall ?? R.wall;

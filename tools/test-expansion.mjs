@@ -63,6 +63,7 @@ await A.eval(`[...document.querySelectorAll('.inventory .btn')].find(b=>b.textCo
 check('Hold a lantern from the inventory → action button says Place', (await A.eval(`document.querySelector('.ctxbtn').textContent`)).includes('Place'));
 await A.eval(`__us.interact(); 1`); await sleep(700);
 check('Place decor in the world', Object.values((await W()).decor ?? {}).some((d) => d && d.item === 'lantern'));
+for (let i = 0; i < 60 && await A.eval(`document.body.classList.contains('cine')`); i++) await sleep(500);   // controls step aside while a scene plays
 await shot('placed-lantern');
 const sl = await A.eval(`JSON.stringify((()=>{ const r=document.querySelectorAll('.hotbar .slot')[1].getBoundingClientRect(); return {x:r.left+r.width/2, y:r.top+r.height/2} })())`);
 const { x: hx, y: hy } = JSON.parse(sl);
@@ -93,8 +94,8 @@ await A.eval(`__us.ui('station','table'); 1`); await sleep(600);
 await A.eval(`[...document.querySelectorAll('.panel .tabs-row .pill')].find(p=>p.textContent==='Furniture').click(); 1`); await sleep(300);
 await A.eval(`(async()=>{ const e=__us; e.pPos.set(e.player.x+1, e.player.y, e.player.z); return 1 })()`);
 await A.eval(`document.querySelector('.together')?.removeAttribute('disabled'); document.querySelector('.together')?.click(); 1`); await sleep(400);
+await A.eval(`document.querySelector('.ct-heart')?.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true})); 1`);   // tap first: the window is 2.8 s and a screenshot can eat it
 await shot('craft-together');
-await A.eval(`document.querySelector('.ct-heart')?.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true})); 1`);
 for (let i = 0; i < 12 && Object.keys((await W()).engraved ?? {}).length <= Object.keys(w0.engraved ?? {}).length; i++) await sleep(500);
 check('Craft Together engraves the item', Object.keys((await W()).engraved ?? {}).length > Object.keys(w0.engraved ?? {}).length);
 await A.eval(`document.querySelector('.drawer-bg')?.click(); 1`); await sleep(500);
@@ -135,8 +136,8 @@ const beam = await A.eval(`__us.cur.ground(-3, 50.5, 1) !== null`);
 check('Light-beam bridge holds while the partner channels', beam);
 await shot('light-bridge');
 await tp(-1.9, 56.6); await sleep(600);
-await A.eval(`__us.cur.interact('lever', __us); 1`); await sleep(800);
-check('Lever lowers the permanent wooden bridge', !!(await W()).bridges?.lagoon);
+const pulled = await A.eval(`String(__us.cur.kind) + ':' + __us.cur.interact('lever', __us)`); for (let i = 0; i < 10 && !(await W()).bridges?.lagoon; i++) await sleep(400);
+check('Lever lowers the permanent wooden bridge', !!(await W()).bridges?.lagoon, pulled);
 await sleep(600); await shot('grotto');
 // gift + buff
 await tp(0.5, 5.4); await sleep(2500);

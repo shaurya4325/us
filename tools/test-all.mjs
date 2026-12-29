@@ -168,6 +168,9 @@ const odraws = await A.eval('__us.renderer.info.render.calls');
 check('Overworld stays under 80 draw calls', odraws < 80, `${odraws} draws`);
 
 // ---------- 2D drawers, mood, poke, settings, studio ----------
+const dockSeen = `getComputedStyle(document.querySelector('.dock-items')).visibility`;
+const folded = await A.eval(dockSeen); await A.eval(`document.querySelector('.dock-toggle').click(); 1`); await sleep(500);
+check('Menu button unfolds our spaces', folded === 'hidden' && (await A.eval(dockSeen)) === 'visible');
 for (const t of ['Us Checkup & Open Heart', 'The Velvet Arcade', 'Cuddle Corner', 'Sunday Safe Space', 'Until We Marry']) {
   await A.eval(`document.querySelector('.dock button[title="${t}"]').click(); 1`); await sleep(700);
   const ok = await A.eval('!!document.querySelector(".drawer")');
@@ -183,6 +186,8 @@ for (let i = 0; i < 40; i++) {
   await sleep(500);
 }
 await sleep(1000);
+await A.eval(`document.querySelector('.people .mine').click(); 1`); await sleep(400);
+check('Mood picker opens from my photo', await A.eval(`document.querySelectorAll('.moodpop .moodbtn').length === 6`));
 await A.eval(`document.querySelector('.moodbtn[title="Sad / Bothered"]').click(); 1`);
 let bt = ''; for (let i = 0; i < 8 && !bt.includes('Arushi is feeling'); i++) { await sleep(500); bt = await B.eval(`[...document.querySelectorAll('.toast')].map(t=>t.textContent).join(' | ')`); }
 check('Mood change reaches partner (toast)', bt.includes('Arushi is feeling'), bt.slice(0, 160));

@@ -93,5 +93,7 @@ export class Net {
     if (this.ch?.readyState === 'open') this.ch.send(JSON.stringify({ act: a }));
     setDoc(`${this.base}/live/${this.me}`, { act: a });
   }
+  /** fast and forgettable (ball kicks): only on the direct link, never through the cloud */
+  quick(a: Act) { if (this.ch?.readyState === 'open') this.ch.send(JSON.stringify({ act: a })); }
   close() { this.dead = true; clearTimeout(this.retry); this.unsubs.forEach((u) => u()); this.ch?.close(); this.pc?.close(); }
 }

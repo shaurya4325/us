@@ -235,7 +235,7 @@ function Court({ g, set }: { g: G; set: (d: G, m?: boolean) => void }) {
   const judge: Who = g.judge ?? g.by ?? me, accused: Who = judge === 'shaurya' ? 'arushi' : 'shaurya';
   return (
     <div className="col">
-      <h2>⚖️ Court of Love</h2>
+      <h2>Court of Love</h2>
       <div className="glass card col center">
         <div className="small muted">The People vs. {PEOPLE[accused].name}</div>
         <h3>Charge: {CRIMES[g.crime % CRIMES.length]}</h3>
@@ -261,7 +261,7 @@ function Teases() {
   const t = (kind: string, label: string) => { send('tease', label, { kind }); sfx('pop'); toast('😈 Sent', `${n}'s screen: ${label}`); };
   return (
     <div className="col">
-      <h2>😈 Live Screen Teases</h2>
+      <h2>Live Screen Teases</h2>
       <div className="small muted">These happen on {n}'s phone right now (if the app is open).</div>
       <Tap className="glass card" onClick={() => t('flip', 'flipped your screen upside down for 8s')}><b>🙃 Flip their screen</b><div className="small muted">upside down for 8 seconds</div></Tap>
       <Tap className="glass card" onClick={() => t('kisses', 'covered your screen in kisses')}><b>💋 Kiss-bomb their screen</b><div className="small muted">they have to wipe them off with a thumb</div></Tap>
@@ -291,7 +291,7 @@ function Scratch() {
   };
   return (
     <div className="col">
-      <h2>🪙 Gold-Foil Scratch Cards</h2>
+      <h2>Gold-Foil Scratch Cards</h2>
       <div style={{ position: 'relative', height: 160 }}>
         <div className="glass card center" style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center' }}><h3>{SCRATCH[i]}</h3></div>
         <canvas ref={cv} className="scratch" onPointerMove={scratch} onPointerDown={scratch} />
@@ -312,7 +312,7 @@ function Confess({ g, set }: { g: G; set: (d: G) => void }) {
   const open = cur[me] && cur[partner];
   return (
     <div className="col">
-      <h2>🗝️ Wishes & Confessions</h2>
+      <h2>Wishes & Confessions</h2>
       <div className="small muted">Unlocks only when you both tap “I’m Curious”. Then write one wish or confession — both reveal together.</div>
       {!open ? (
         <div className="glass card col center">
@@ -343,7 +343,7 @@ function Heartbeat({ g, set }: { g: G; set: (d: G) => void }) {
   const warm = Math.min(1, beats / 30);
   return (
     <div className="col center">
-      <h2>💓 Heartbeat Sync</h2>
+      <h2>Heartbeat Sync</h2>
       <div className="small muted">Both hold your thumb on the circle at the same time.</div>
       <motion.div onPointerDown={() => setHold(true)} onPointerUp={() => setHold(false)} onPointerLeave={() => setHold(false)}
         animate={{ scale: both ? [1, 1.12, 1] : hold ? 1.04 : 1 }} transition={{ repeat: both ? Infinity : 0, duration: 0.9 }}

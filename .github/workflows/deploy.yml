@@ -46,7 +46,7 @@ jobs:
           if [ -n "$KS" ]; then echo "$KS" | base64 -d > android/release.keystore
           else
             echo "::warning::US_KEYSTORE_B64 secret missing — using a throwaway key; this APK will not update over earlier installs."
-            keytool -genkeypair -keystore android/release.keystore -alias us -keyalg RSA -keysize 2048 -validity 12000 -storepass us-4325-love -keypass us-4325-love -dname "CN=us, O=us"
+            keytool -genkeypair -keystore android/release.keystore -alias us -keyalg RSA -keysize 2048 -validity 12000 -storepass throwaway -keypass throwaway -dname "CN=us, O=us"
           fi
       - run: npx cap sync android
       - name: Gradle assembleRelease

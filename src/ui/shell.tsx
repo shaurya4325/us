@@ -1,3 +1,4 @@
+import { Volume2, VolumeX, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { MOODS, moodById, moodPhoto } from '../config/moodPhotos';
@@ -32,6 +33,8 @@ export function Particles() {
   );
 }
 
+/** titles written for chat carry a leading emoji; the plaque reads cleaner without it */
+const plain = (s: string) => s.replace(/^[\p{Extended_Pictographic}\u{FE0F}\u{200D}\s]+(?=\S)/u, '');
 export function Toasts() {
   const { toasts } = useVelvet();
   return (
@@ -39,7 +42,7 @@ export function Toasts() {
       <AnimatePresence>
         {toasts.map((t) => (
           <motion.div key={t.id} className="glass toast" initial={{ y: -20, opacity: 0, scale: 0.95 }} animate={{ y: 0, opacity: 1, scale: 1 }} exit={{ opacity: 0, x: 40 }} transition={spring}>
-            <b>{t.title}</b>{t.body && <div className="small muted">{t.body}</div>}
+            <b>{plain(t.title)}</b>{t.body && <div className="small muted">{t.body}</div>}
           </motion.div>
         ))}
       </AnimatePresence>
@@ -47,42 +50,46 @@ export function Toasts() {
   );
 }
 
-/* TOP-RIGHT live presence stage */
-export function PresenceStage() {
-  const { me, partner, states, send, toast, ripple } = useVelvet();
-  const pOn = isOnline(states[partner]);
-  const show: Who[] = pOn ? [me, partner] : [me];
-  const together = show.length === 2;
-  const poke = () => { send('poke'); sfx('pop'); buzz([25, 60, 25]); toast('👉 Poke sent', `${PEOPLE[partner].name} will feel it`); };
+/* TOP-RIGHT: the two of us. Partner's live mood photo (tap to poke) and mine (tap to change my mood). */
+function Face({ who, st, on }: { who: Who; st: PersonState; on: boolean }) {
+  const m = moodById(st.mood), e = Math.round(Math.max(5, Math.min(100, st.energy ?? 70)));
   return (
-    <div className="stage" onClick={poke}>
-      {together && (
-        <>
-          {[0, 1].map((i) => (
-            <motion.div key={i} className="ring" style={{ left: 22 + i * 30, top: 14, width: 60, height: 60, borderColor: i ? 'rgba(242,197,155,.7)' : 'rgba(255,62,138,.7)' }}
-              animate={{ rotate: i ? -360 : 360, scale: [1, 1.08, 1] }} transition={{ rotate: { repeat: Infinity, duration: 6, ease: 'linear' }, scale: { repeat: Infinity, duration: 0.9 } }} />
-          ))}
-          {[0, 1, 2, 3].map((i) => (
-            <motion.span key={'h' + i} style={{ position: 'absolute', left: 50 + i * 8, bottom: 30, fontSize: 11 }} animate={{ y: [-0, -60], opacity: [0, 1, 0] }}
-              transition={{ repeat: Infinity, duration: 2.4, delay: i * 0.6 }}>💗</motion.span>
-          ))}
-          <motion.div style={{ position: 'absolute', left: 40, top: 40, width: 50, height: 4, borderRadius: 4, background: 'linear-gradient(90deg,transparent,#fff,transparent)' }}
-            animate={{ opacity: [0, 0.9, 0], scaleX: [0.3, 1.2, 0.3] }} transition={{ repeat: Infinity, duration: 1.8 }} />
-        </>
-      )}
-      {show.map((w, i) => (
-        <motion.div key={w} className="cut" style={{ right: together ? (i ? 0 : 56) : 20, ['--aura' as any]: PEOPLE[w].aura }}
-          initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: [0, -4, 0], scale: together ? [1, 1.05, 1] : [1, 1.02, 1] }}
-          transition={{ y: { repeat: Infinity, duration: 3.2, delay: i * 0.4 }, scale: { repeat: Infinity, duration: together ? 0.9 : 3.2 } }}>
-          <Avatar who={w} st={states[w]} cut />
-          <div className="dot" />
-        </motion.div>
-      ))}
-      <div className="small" style={{ position: 'absolute', bottom: -14, right: 4, fontSize: 10, color: together ? 'var(--gold)' : 'var(--muted)' }}>
-        {together ? '✦ Together Live' : `${PEOPLE[partner].name} offline`}
-      </div>
+    <span className={'face-in' + (on ? '' : ' away')}>
+      <svg className="energy" viewBox="0 0 52 52" aria-hidden="true"><circle cx="26" cy="26" r="24" /><circle className="on" cx="26" cy="26" r="24" pathLength={100} strokeDasharray={`${e} 100`} style={{ stroke: PEOPLE[who].aura }} /></svg>
+      <span className="pic"><Avatar who={who} st={st} /></span>
+      <i className="mood" aria-hidden="true">{m.emoji}</i>
+    </span>
+  );
+}
+export function PresenceStage() {
+  const { me, partner, states, send, setMe, toast, ripple } = useVelvet();
+  const [pick, setPick] = useState(false);
+  const pOn = isOnline(states[partner]), mine = states[me].mood, pm = moodById(states[partner].mood);
+  const poke = () => { send('poke'); sfx('pop'); buzz([25, 60, 25]); toast('Poke sent', `${PEOPLE[partner].name} will feel it`); };
+  return (
+    <div className="hud people">
+      <button className="stage" onClick={poke} aria-label={`Poke ${PEOPLE[partner].name}`}>
+        <Face who={partner} st={states[partner]} on={pOn} />
+        <span className="who"><b>{PEOPLE[partner].name}</b><small>{pOn ? pm.label.split(' ')[0] : 'Away'}</small></span>
+        <AnimatePresence>
+          {ripple > 0 && <motion.span key={ripple} className="ring" initial={{ scale: 0.6, opacity: 0.9 }} animate={{ scale: 2.4, opacity: 0 }} transition={{ duration: 1 }} />}
+        </AnimatePresence>
+      </button>
+      <button className={'mine' + (pick ? ' on' : '')} onClick={() => { setPick(!pick); sfx('tap'); }} aria-expanded={pick} aria-label="Change my mood"><Face who={me} st={states[me]} on /></button>
       <AnimatePresence>
-        {ripple > 0 && <motion.div key={ripple} className="ring" style={{ right: 10, top: 10, width: 70, height: 70, borderColor: 'var(--blush)' }} initial={{ scale: 0.3, opacity: 1 }} animate={{ scale: 6, opacity: 0 }} transition={{ duration: 1.2 }} />}
+        {pick && (
+          <>
+            <div className="mood-bg" onClick={() => setPick(false)} />
+            <motion.div className="moodpop" initial={{ opacity: 0, y: -8, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: -6, scale: 0.98 }} transition={{ duration: 0.18 }}>
+              {MOODS.map((m) => (
+                <button key={m.id} className={'moodbtn' + (mine === m.id ? ' on' : '')} title={m.label} aria-pressed={mine === m.id}
+                  onClick={() => { setPick(false); if (mine === m.id) return; setMe({ mood: m.id, moodAt: Date.now() }); send('mood', m.id); sfx(m.priority ? 'chime' : 'shimmer'); buzz('medium'); }}>
+                  <i>{m.emoji}</i><span>{m.label.split(' ')[0]}</span>
+                </button>
+              ))}
+            </motion.div>
+          </>
+        )}
       </AnimatePresence>
     </div>
   );
@@ -171,7 +178,7 @@ export function Settings({ onClose, onLeave }: { onClose: () => void; onLeave: (
   return (
     <div className="sheet-bg" onClick={onClose}>
       <motion.div className="glass sheet col" onClick={(e) => e.stopPropagation()} initial={{ y: 400 }} animate={{ y: 0 }} transition={spring}>
-        <h2>Settings</h2>
+        <div className="row"><h2 className="grow">Settings</h2><button className="iconb" aria-label="Close" onClick={onClose}><X size={20} /></button></div>
         <div className="row">
           <div className="portrait" style={{ width: 70, height: 90 }}><Avatar who={me} st={states[me]} /></div>
           <div className="col grow">
@@ -180,22 +187,22 @@ export function Settings({ onClose, onLeave }: { onClose: () => void; onLeave: (
             <label className="btn ghost center">{busy || 'Upload photo'}<input type="file" accept="image/*" hidden disabled={!!busy} onChange={(e) => pick(e.target.files?.[0])} /></label>
           </div>
         </div>
-        <Tap className="btn ghost" onClick={() => { setMuted(!mute); setMute(!mute); syncMute(); }}>{mute ? '🔇 Sound effects off' : '🔊 Sound effects on'}</Tap>
-        <label className="row small" style={{ gap: 10 }}>🎵 Music
+        <Tap className="btn ghost" onClick={() => { setMuted(!mute); setMute(!mute); syncMute(); }}>{mute ? <VolumeX size={18} /> : <Volume2 size={18} />} {mute ? 'Sound effects off' : 'Sound effects on'}</Tap>
+        <label className="row small" style={{ gap: 10 }}>Music
           <input type="range" min={0} max={1} step={0.05} value={vol} onChange={(e) => { const v = Number(e.target.value); setVol(v); setMusicLevel(v); syncMute(); }} />
           <span style={{ width: 34 }}>{Math.round(vol * 100)}%</span>
         </label>
         <div className="small muted">{MUSIC_CREDIT}</div>
         <div className="col" style={{ gap: 6 }}>
           <b className="small">Graphics</b>
-          <div className="row wrap" style={{ gap: 6 }}>
+          <div className="row wrap" style={{ gap: 8 }}>
             {(['auto', 'low', 'medium', 'high'] as TierPref[]).map((t) => (
               <Tap key={t} className={'pill' + (gfx === t ? ' on' : '')} onClick={() => { setTierPref(t); setGfx(t); window.dispatchEvent(new Event('us-gfx')); }}>{t === 'auto' ? 'Auto' : t[0].toUpperCase() + t.slice(1)}</Tap>
             ))}
           </div>
-          <span className="small muted">Low: smoothest. Medium: real materials, glow and colour grading. High: + soft shadows, water reflections, light shafts.</span>
+          <span className="small muted">Auto picks for this device. Low runs smoothest. Medium adds real materials, glow and colour grading. High adds sun shadows, light shafts through the trees, contact shading and water reflections.</span>
         </div>
-        <div className="small muted">Sync: {status === 'live' ? '🟢 live (Firebase)' : status === 'demo' ? '🟡 demo (this device only)' : '🔴 blocked by Firestore rules'}</div>
+        <div className="small muted">Sync: {status === 'live' ? 'live' : status === 'demo' ? 'demo, this device only' : 'blocked by Firestore rules'}</div>
         <Tap className="btn ghost" onClick={onLeave}>Unpair this phone</Tap>
       </motion.div>
     </div>

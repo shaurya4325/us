@@ -1,5 +1,6 @@
 // In-game comms: text chat (messages also pop up as speech bubbles over your characters) and voice chat
 // (off → push-to-talk → always-on mic). Lives inside the World, so it only runs while you're both in the game.
+import { MessageCircle, Mic, MicOff, Play, Radio, SendHorizontal, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { useEffect, useRef, useState } from 'react';
 import type { Engine } from '../world/engine';
@@ -93,20 +94,20 @@ export function Comms({ eng, base, me, partner, toast }: { eng: Engine | null; b
     <>
       <div className="hud comms">
         <button className={'cbtn' + (open ? ' on' : '')} onClick={() => { setOpen(!open); sound(open ? 'close' : 'open'); }} aria-label="Chat">
-          💬{unread > 0 && !open && <b className="cnt">{unread}</b>}
+          <MessageCircle size={22} />{unread > 0 && !open && <b className="cnt">{unread}</b>}
         </button>
         <button className={'cbtn mode m-' + mode} onClick={cycle} aria-label="Voice mode">
-          {mode === 'off' ? '🔇' : mode === 'ptt' ? '📻' : '🎙️'}<small>{mode === 'off' ? 'voice' : mode === 'ptt' ? 'push' : 'open'}</small>
+          {mode === 'off' ? <MicOff size={20} /> : mode === 'ptt' ? <Radio size={20} /> : <Mic size={20} />}<small>{mode === 'off' ? 'voice' : mode === 'ptt' ? 'push' : 'open'}</small>
         </button>
         {mode === 'ptt' && (
           <button className={'cbtn talk' + (pressing ? ' on' : '')} style={{ touchAction: 'none' }}
             onPointerDown={(e) => { (e.target as HTMLElement).setPointerCapture?.(e.pointerId); talk(true); }} onPointerUp={() => talk(false)} onPointerCancel={() => talk(false)}>
-            {pressing ? '● ON AIR' : 'HOLD TO TALK'}
+            {pressing ? 'ON AIR' : 'Hold to talk'}
           </button>
         )}
         {mode === 'open' && (
           <button className={'cbtn talk' + (muted ? '' : ' on')} onClick={() => { const m = !muted; setMuted(m); voice.current?.setMuted(m); sound('tick'); }}>
-            {muted ? '🔇 MUTED' : vs.meTalking ? '● LIVE' : '🎙️ LIVE'}
+            {muted ? 'MUTED' : 'LIVE'}
           </button>
         )}
         {status && <div className={'vstat' + (vs.link === 'live' ? ' ok' : '')}>{status}</div>}
@@ -114,19 +115,19 @@ export function Comms({ eng, base, me, partner, toast }: { eng: Engine | null; b
       <AnimatePresence>
         {open && (
           <motion.div className="chat glass" initial={{ opacity: 0, x: -30 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -30 }} transition={spring}>
-            <div className="row"><b className="grow">💬 Chat with {PEOPLE[partner].name}</b><button className="pill" onClick={() => setOpen(false)}>✕</button></div>
+            <div className="row"><b className="grow">{PEOPLE[partner].name}</b><button className="iconb" aria-label="Close chat" onClick={() => setOpen(false)}><X size={20} /></button></div>
             <div className="chat-list" ref={list}>
               {!msgs.length && <div className="small muted">Say hi! Messages also pop up over your characters.</div>}
               {msgs.map((m) => (
                 <div key={m.id} className={'msg' + (m.from === me ? ' me' : '')}>
-                  {m.voice ? <button className="pill" onClick={() => playClip(m.voice!)}>▶︎ voice clip</button> : m.text}
+                  {m.voice ? <button className="pill" onClick={() => playClip(m.voice!)}><Play size={14} /> voice clip</button> : m.text}
                 </div>
               ))}
             </div>
             <div className="row wrap quick">{QUICK.map((q) => <button key={q} className="pill" onClick={() => sendText(q)}>{q}</button>)}</div>
             <form className="row" onSubmit={(e) => { e.preventDefault(); sendText(txt); }}>
-              <input className="field grow" value={txt} maxLength={240} placeholder="Type a message…" onChange={(e) => setTxt(e.target.value)} />
-              <button className="btn" type="submit" disabled={!txt.trim()}>Send</button>
+              <input className="field grow" value={txt} maxLength={240} placeholder="Message" aria-label="Message" onChange={(e) => setTxt(e.target.value)} />
+              <button className="btn" type="submit" aria-label="Send" disabled={!txt.trim()}><SendHorizontal size={20} /></button>
             </form>
           </motion.div>
         )}

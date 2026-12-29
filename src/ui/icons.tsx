@@ -18,3 +18,13 @@ export function Ico({ name, size = 18 }: { name: keyof typeof P | string; size?:
     </svg>
   );
 }
+
+const line = { fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round' } as const;
+/** a pair of lips, for the blown kiss */
+export const Lips = ({ size = 24 }: { size?: number }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" {...line} aria-hidden="true"><path d="M2.5 11.5C5 8.5 7.4 6.5 9.2 6.5c1.2 0 2 .6 2.8 1.4.8-.8 1.6-1.4 2.8-1.4 1.8 0 4.200 2 6.700 5-2.700 4-5.900 6.500-9.500 6.500s-6.800-2.500-9.500-6.500Z" /><path d="M2.500 11.500c3.200.4 5.200-.6 7.200-.6 1 0 1.500.5 2.300.5s1.300-.5 2.300-.5c2 0 4 1 7.200.6" /></svg>
+);
+/** a hand coming down on a head */
+export const Pat = ({ size = 24 }: { size?: number }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" {...line} aria-hidden="true"><path d="M5 21a7 7 0 0 1 14 0" /><path d="M3 10.500c2.500-3 5.500-4.500 9-4.500s6 1.200 9 1.200" /><path d="M6 12.500c4-2.500 8-2 11-1.500" /><path d="M9 2.500v1M14 1.800v1" /></svg>
+);

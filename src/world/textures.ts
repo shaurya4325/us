@@ -1,4 +1,5 @@
-// Procedural PBR textures, generated once at start-up from tileable noise (zero downloads):
+// PBR texture sets. Ground, stone, bark, knit and the trim sheet are photo scans (loadScans); the rest, and any scan that
+// fails to load, is generated once at start-up from tileable noise:
 //   detail  : a near-white albedo detail map (vertex colours stay the real colour)
 //   normal  : tangent-space normal map from the height field
 //   orm     : glTF-style packed map, R = ambient occlusion, G = roughness, B = metalness (one texture feeds both maps)
@@ -6,12 +7,18 @@
 // stone bricks, roof tiles, bark, plaster, velvet, metal, moss) that every building and piece of furniture maps into.
 import * as THREE from 'three';
 
-export type Surface = 'ground' | 'stone' | 'bark' | 'foliage' | 'skin' | 'trim' | 'plain';
+export type Surface = 'ground' | 'stone' | 'bark' | 'foliage' | 'skin' | 'knit' | 'trim' | 'plain';
 export const STRIPS = ['planks', 'bricks', 'tiles', 'bark', 'plaster', 'velvet', 'metal', 'moss'] as const;
 export type Strip = (typeof STRIPS)[number];
 export interface Maps { detail: THREE.Texture; normal: THREE.Texture; orm: THREE.Texture; repeat: number }
 
 const cache = new Map<string, Maps>();
+/** photo-scanned surfaces (CC0, packed by tools/make_textures.py). Anything that fails to load keeps its generated map. */
+let scans: Promise<void> | null = null;
+export function loadScans() {
+  const L = new THREE.TextureLoader(), one = (n: string, srgb: boolean) => L.loadAsync(`${import.meta.env.BASE_URL}tex/${n}.jpg`).then((t) => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; return t; });
+  return (scans ??= Promise.all((['ground', 'stone', 'bark', 'trim', 'knit'] as Surface[]).map(async (k) => { try { const [detail, normal, orm] = await Promise.all([one(k + '-d', true), one(k + '-n', false), one(k + '-o', false)]); cache.set(k, { detail, normal, orm, repeat: 1 }); } catch { /* generated map */ } })).then(() => undefined));
+}
 let seed = 1;
 const rnd = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
 

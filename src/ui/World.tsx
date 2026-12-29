@@ -1,7 +1,7 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Engine, type HudState } from '../world/engine';
-import { PETS, ROOMS, SIDES, TOOLS, WHISPERS, canAfford, costText, negate, item, type PetId, type RoomCell, type RoomType } from '../world/catalog';
+import { PETS, ROOMS, SIDES, TOOLS, TOOL_ORDER, WHISPERS, canAfford, costText, negate, item, type PetId, type RoomCell, type RoomType } from '../world/catalog';
 import type { WorldDoc } from '../world/types';
 import type { Act } from '../world/net';
 import { patch } from '../lib/sync';
@@ -12,13 +12,16 @@ import { music, note, sound } from '../world/sound';
 import { ZONE_TRACKS } from '../audio/BiomeAudioManager';
 import { BIOMES, type Zone } from '../data/biomes';
 import { BLUEPRINT_FROM, RECIPES, type Recipe, type Station } from '../data/craftingRegistry';
-import { portrait } from '../world/portrait';
+import { loadCharacters } from '../world/rig';
+import { loadScans } from '../world/textures';
 import { buzz } from '../lib/fx';
 import { Tap, spring } from './shell';
 import { SOLO, setSoloEngine } from '../dev/soloBot';
 import { EmoteButton, Hotbar, Inventory, ToolWheel, loadBar, saveBar, syncBar, Icon } from './InventoryHUD';
 import { Cooking, Keepsakes, Lore, Paint, Quests, StationPanel, applyCraft, recipeLabel } from './Stations';
 import { Comms } from './Comms';
+import { ChevronsUp, FlaskConical, Hand, Heart, Lock, X } from 'lucide-react';
+import { ToolArt } from './ToolArt';
 
 const DEBUG = new URLSearchParams(location.search).has('debug');
 type PanelS = { id: string; data?: any };
@@ -66,12 +69,12 @@ export function World({ openDrawer }: { openDrawer: (id: string) => void }) {
     if (a.k !== 'ct') return;
     const d = a.d ?? {}, cur = ctRef.current;
     if (d.s === 'ask') { const r = RECIPES.find((x) => x.id === d.r); if (r) { setCt({ n: d.n, r, mine: false, until: Date.now() + 2800, myTap: false, theirTap: false }); sound('notify'); buzz([30, 50, 30]); } }
-    else if (cur && cur.n === d.n && d.s === 'tap') setCt({ ...cur, theirTap: true });
-    else if (cur && cur.n === d.n && d.s === 'done') setCt({ ...cur, result: d.ok ? 'ok' : 'fail' });
+    else if (cur && cur.n === d.n && d.s === 'tap') setCt((x) => (x && x.n === d.n ? { ...x, theirTap: true } : x));   // merged, so two taps in one frame both count
+    else if (cur && cur.n === d.n && d.s === 'done') setCt((x) => (x && x.n === d.n ? { ...x, result: d.ok ? 'ok' : 'fail' } : x));
   }, []);
   const tapHeart = () => {
     const c = ctRef.current; if (!c || c.myTap || c.result) return;
-    eng.current?.sendAct('ct', { s: 'tap', n: c.n }); setCt({ ...c, myTap: true }); sound('kiss', { vol: 0.5 }); buzz('medium');
+    eng.current?.sendAct('ct', { s: 'tap', n: c.n }); setCt((x) => (x && x.n === c.n ? { ...x, myTap: true } : x)); sound('kiss', { vol: 0.5 }); buzz('medium');
   };
   useEffect(() => {
     if (!ct) return;
@@ -101,7 +104,8 @@ export function World({ openDrawer }: { openDrawer: (id: string) => void }) {
   useEffect(() => { const f = () => setGfxKey((k) => k + 1); window.addEventListener('us-gfx', f); return () => window.removeEventListener('us-gfx', f); }, []);
   useEffect(() => {
     let dead = false, e: Engine | null = null;
-    Promise.race([document.fonts.load('700 50px "Pixelify Sans"'), new Promise((r) => setTimeout(r, 1500))]).then(() => {
+    const models = async () => { for (let i = 0; ; i++) try { return await loadCharacters(); } catch (err) { if (i > 3) throw err; await new Promise((r) => setTimeout(r, 400 * (i + 1))); } };
+    Promise.all([models(), loadScans(), Promise.race([document.fonts.load('800 44px "Nunito Variable"'), new Promise((r) => setTimeout(r, 1500))])]).then(() => {
       if (dead) return;
       e = new Engine({
         canvas: canvas.current!, overlay: overlay.current!, fade: fade.current!, me, base, world: wRef.current, solo: SOLO,
@@ -152,22 +156,22 @@ export function World({ openDrawer }: { openDrawer: (id: string) => void }) {
   useEffect(() => { if (!banner) return; const t = setTimeout(() => setBanner(null), 3600); return () => clearTimeout(t); }, [banner]);
 
   const love = hud?.love ?? 0;
+  // scenes play like a film: bars slide in and every control steps aside
+  const cine = !!hud?.moment;
+  useEffect(() => { document.body.classList.toggle('cine', cine); return () => document.body.classList.remove('cine'); }, [cine]);
   const close = () => { setPanel(null); sound('close'); };
   return (
     <>
       <div className="world"><canvas ref={canvas} /></div>
       <div className="overlay3d" ref={overlay} />
       <div className="fade" ref={fade} />
-      {/* top centre: love meter + where your partner is */}
+      <i className="bar top" /><i className="bar bottom" />
+      {/* top centre: only things that are true right now */}
       <div className="hud love">
-        <div className="row" style={{ gap: 6 }}>
-          <span>{love >= 0.99 && hud?.near ? '💞' : '🤍'}</span>
-          <div className="lovebar"><i style={{ width: `${love * 100}%` }} /></div>
-        </div>
-        {hud && hud.partnerScene && hud.partnerScene !== hud.scene && <div className="where">{PEOPLE[partner].name} is {hud.partnerScene === 'inside' ? 'inside our house 🏡' : 'out exploring 🌿'}</div>}
+        {hud && hud.partnerScene && hud.partnerScene !== hud.scene && <div className="where">{PEOPLE[partner].name} is {hud.partnerScene === 'inside' ? 'inside our house' : 'out exploring'}</div>}
         {hud && hud.pBiome && hud.pBiome !== hud.biome && <div className="where">{PEOPLE[partner].name} · {BIOMES[hud.pBiome].name}</div>}
-        {hud?.synergy && <div className="where" style={{ color: 'var(--gold)' }}>✦ Tether synergy · 2× harvest</div>}
-        {!!hud?.buffs.length && <div className="row" style={{ gap: 4 }}>{hud.buffs.map((b, i) => <span key={i} className="chip">{{ speed: '🍡 +20% speed', hearts: '🥧 heart steps', energy: '☕', love: '🧋', cozy: '🥟' }[b.b]} · {b.left}s</span>)}</div>}
+        {hud?.synergy && <div className="where good">Close together: double harvest</div>}
+        {!!hud?.buffs.length && <div className="row" style={{ gap: 8 }}>{hud.buffs.map((b, i) => <span key={i} className="chip">{{ speed: '+20% speed', hearts: 'Heart steps', energy: 'Energy', love: 'Love boost', cozy: 'Cozy' }[b.b]} · {b.left}s</span>)}</div>}
         {DEBUG && hud && <div className="debug">{hud.tier} · {hud.fps} fps · {hud.calls} draws · {Math.round(hud.tri / 1000)}k tris · {hud.link === 'p2p' ? 'direct' : 'cloud'} · {hud.dpr}x</div>}
       </div>
       <AnimatePresence>
@@ -179,30 +183,28 @@ export function World({ openDrawer }: { openDrawer: (id: string) => void }) {
         )}
       </AnimatePresence>
       {hud?.pArrow != null && (
-        <div className="compass" style={{ transform: `translate(-50%, -50%) rotate(${hud.pArrow}deg) translateX(min(34vw, 40vh))` }}>
+        <div className="compass" style={{ transform: `translate(-50%, -50%) rotate(${hud.pArrow}deg) translateX(min(32vw, 27vh))` }}>
           <span style={{ transform: `rotate(${-hud.pArrow}deg)` }}>{PEOPLE[partner].initial}<small>{hud.pDist}m</small></span>
         </div>
       )}
       {SOLO && !hud?.moment && (
         <div className="hud where solo-tag">
-          🤖 Solo test · {PEOPLE[partner].name} is a bot
+          <span>Solo test, {PEOPLE[partner].name} is a bot</span>
           <button className="pill" onClick={() => {
             patch(worldPath, { 'tools.hatchet': true, 'tools.pickaxe': true, 'tools.sickle': true, 'tools.can': true, 'tools.net': true, 'tools.rod': true, 'tools.hammer': true, 'tools.brush': true },
               Object.fromEntries(['wood', 'stone', 'crystal', 'flower', 'fish', 'bug', 'roseOre', 'sakuraWood', 'silk', 'pinkQuartz', 'nectar', 'azureWood', 'sap', 'moss', 'moonstone', 'shard', 'skyQuartz', 'cotton', 'clay', 'seaGlass', 'pearl', 'driftwood', 'sand', 'roseIngot', 'brick', 'sunGlass', 'gem', 'star', 'mochi', 'tart', 'cocoaRose', 'lantern', 'rug', 'plushMochi'].map((k) => [`inv.${k}`, ['gem', 'star'].includes(k) ? 30 : ['mochi', 'tart', 'cocoaRose', 'lantern', 'rug', 'plushMochi'].includes(k) ? 3 : 120])));
             toast('🎁 Test kit added', 'Every tool + plenty of every material');
-          }}>🎁 Test kit</button>
+          }}><FlaskConical size={16} /> Test kit</button>
         </div>
       )}
-      <Badge who="shaurya" side="left" energy={states.shaurya.energy} />
-      <Badge who="arushi" side="right" energy={states.arushi.energy} />
       <EmoteButton love={love} near={!!hud?.near} holding={!!hud?.holding} partner={partner} onAct={(k) => eng.current?.couple(k, k === 'whisper' ? WHISPERS[Math.floor(Math.random() * WHISPERS.length)] : '')} />
       <Joystick onMove={(x, y) => eng.current?.setJoy(x, y)} />
       <Hotbar bar={bar} sel={sel} w={w} onSelect={choose} onOpen={() => setInv(true)} onWheel={(x, y) => setWheel({ x, y })} />
       <Comms eng={engS} base={base} me={me} partner={partner} toast={toast} />
       <div className="hud acts">
-        <motion.button className="round jumpbtn" whileTap={{ scale: 0.85 }} onPointerDown={() => eng.current?.jump()}>JUMP</motion.button>
+        <motion.button className="round jumpbtn" whileTap={{ scale: 0.85 }} aria-label="Jump" onPointerDown={() => eng.current?.jump()}><ChevronsUp size={28} /></motion.button>
         <motion.button className={'round ctxbtn' + (hud?.ctx ? '' : ' off')} whileTap={{ scale: 0.88 }} onPointerDown={() => { eng.current?.interact(); buzz('light'); }}>
-          <b style={{ filter: hud?.ctx?.tint }}>{hud?.ctx?.locked ?? hud?.ctx?.icon ?? '✋'}</b>{hud?.ctx?.label ?? 'Explore'}
+          <b style={{ filter: hud?.ctx?.tint }}><CtxIcon ctx={hud?.ctx} w={w} /></b><span>{hud?.ctx?.label ?? 'Explore'}</span>
         </motion.button>
       </div>
       {wheel && <ToolWheel at={wheel} w={w} onPick={(id) => holdItem(id === 'none' ? '' : id)} onClose={() => setWheel(null)} />}
@@ -233,9 +235,9 @@ export function World({ openDrawer }: { openDrawer: (id: string) => void }) {
           <motion.div key={ct.n} className="ct" initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }}>
             <div className="small">{ct.mine ? `Craft Together with ${PEOPLE[partner].name}` : `${PEOPLE[partner].name} wants to craft together`}</div>
             <b>{recipeLabel(ct.r).name}</b>
-            {ct.result ? <h2>{ct.result === 'ok' ? '💞 In sync!' : '💔 Out of sync — try again'}</h2> : (
+            {ct.result ? <h2>{ct.result === 'ok' ? 'In sync!' : 'Out of sync. Try again'}</h2> : (
               <>
-                <button className={'ct-heart' + (ct.myTap ? ' on' : '')} onPointerDown={tapHeart}>💗<i style={{ animationDuration: `${Math.max(0.3, (ct.until - Date.now()) / 1000)}s` }} /></button>
+                <button className={'ct-heart' + (ct.myTap ? ' on' : '')} aria-label="Tap the heart" onPointerDown={tapHeart}><Heart size={44} fill="currentColor" /><i style={{ animationDuration: `${Math.max(0.3, (ct.until - Date.now()) / 1000)}s` }} /></button>
                 <div className="small muted">Both tap the heart now! {ct.myTap ? '✓ you' : ''} {ct.theirTap ? `✓ ${PEOPLE[partner].name}` : ''}</div>
               </>
             )}
@@ -247,19 +249,12 @@ export function World({ openDrawer }: { openDrawer: (id: string) => void }) {
 }
 const SLOTSLAST = 6;
 
-function Badge({ who, side, energy }: { who: Who; side: 'left' | 'right'; energy?: number }) {
-  const src = useMemo(() => portrait(who), [who]);
-  const e = Math.max(0.05, Math.min(1, (energy ?? 70) / 100)), C = 2 * Math.PI * 28;
-  return (
-    <div className={'hud badge ' + side}>
-      <div className="ring" style={{ ['--e' as any]: `${Math.round(e * 100)}%` }}>
-        {src && <img src={src} alt="" />}
-        <svg width="62" height="62"><circle cx="31" cy="31" r="28" fill="none" stroke="rgba(255,255,255,.15)" strokeWidth="4" />
-          <circle cx="31" cy="31" r="28" fill="none" stroke={PEOPLE[who].aura} strokeWidth="4" strokeLinecap="round" strokeDasharray={`${C * e} ${C}`} /></svg>
-      </div>
-      <span>{PEOPLE[who].name} · {Math.round(e * 100)}%</span>
-    </div>
-  );
+/** the action button's picture: a hand when idle, a lock when a tool is missing, the real tool when one is used */
+function CtxIcon({ ctx, w }: { ctx?: HudState['ctx']; w: WorldDoc }) {
+  if (!ctx) return <Hand size={30} />;
+  if (ctx.locked) return <Lock size={28} />;
+  const t = TOOL_ORDER.find((k) => TOOLS[k].icon === ctx.icon);
+  return t ? <ToolArt id={t} tier={w.tiers?.[t] ?? 0} size={40} /> : <>{ctx.icon}</>;
 }
 
 function Joystick({ onMove }: { onMove: (x: number, y: number) => void }) {
@@ -302,7 +297,7 @@ function Panel({ p, w, path, close, me, partner, near, onTogether, onCook, setPa
       case 'lore': return <Lore d={p.data} close={close} />;
       case 'pets': return (
         <div className="col">
-          <h2>🐾 Pet Nest</h2>
+          <h2>Pet Nest</h2>
           <div className="small muted">Adopted pets trot beside their owner, sniff out hidden crystals, and you can both pet them.</div>
           <div className="grid2">
             {(Object.keys(PETS) as PetId[]).map((id) => {
@@ -317,11 +312,11 @@ function Panel({ p, w, path, close, me, partner, near, onTogether, onCook, setPa
         </div>);
       case 'outfit': return (
         <div className="col">
-          <h2>🪞 Wardrobe Mirror</h2>
+          <h2>Wardrobe Mirror</h2>
           <div className="row wrap">
             {CAPES.map((c, i) => {
               const locked = i >= 6 && !w.unlocks?.[`cape${i}`];
-              return <Tap key={c} className={'opt' + (w.capes?.[me] === i ? ' on' : '')} disabled={locked} style={{ width: 54, height: 54, background: '#' + c.toString(16).padStart(6, '0') }} onClick={() => { patch(path, { [`capes.${me}`]: i }); sound('shimmer'); }}>{locked ? '🔒' : ' '}</Tap>;
+              return <Tap key={c} className={'opt' + (w.capes?.[me] === i ? ' on' : '')} disabled={locked} style={{ width: 54, height: 54, background: '#' + c.toString(16).padStart(6, '0') }} onClick={() => { patch(path, { [`capes.${me}`]: i }); sound('shimmer'); }}>{locked ? <Lock size={18} /> : ' '}</Tap>;
             })}
           </div>
           <div className="small muted">Your cape colour changes live on both phones. The last two come from the Love Star shop.</div>
@@ -330,7 +325,7 @@ function Panel({ p, w, path, close, me, partner, near, onTogether, onCook, setPa
         const owned = Object.keys(w.pets ?? {}) as PetId[];
         return (
           <div className="col center">
-            <h2>{p.data === 'bowls' ? '🦴 Treat time' : '🪮 Grooming station'}</h2>
+            <h2>{p.data === 'bowls' ? 'Treat time' : 'Grooming station'}</h2>
             <div style={{ fontSize: 40 }}>{owned.length ? owned.map((id) => PETS[id].icon).join(' ') : '🥺'}</div>
             <Tap className="btn" disabled={!owned.length} onClick={() => { patch(path, {}, { [`stats.${p.data}`]: 1 }); sound('squeak'); toast(owned.length ? 'Happy pets! 💗' : 'Adopt a pet at the Pet Nest first'); close(); }}>{owned.length ? (p.data === 'bowls' ? 'Feed everyone' : 'Brush their fluff') : 'No pets yet'}</Tap>
           </div>);
@@ -338,7 +333,7 @@ function Panel({ p, w, path, close, me, partner, near, onTogether, onCook, setPa
       case 'wish': return <Wish w={w} path={path} kind={p.data} close={close} />;
       case 'music': return (
         <div className="col">
-          <h2>💿 Vinyl Player</h2>
+          <h2>Vinyl Player</h2>
           <Tap className="opt" onClick={() => { setVinyl(null); close(); }}>✨ Follow the biome (automatic)</Tap>
           {(Object.keys(ZONE_TRACKS) as Zone[]).map((z) => <Tap key={z} className="opt" onClick={() => { setVinyl(z); close(); }}>♫ {ZONE_TRACKS[z].title} <span className="small muted">· {z === 'home' ? 'cozy house' : z === 'night' ? 'late-night cuddles' : BIOMES[z as keyof typeof BIOMES].name}</span></Tap>)}
           <div className="small muted">Music by Kevin MacLeod (incompetech.com), CC BY 4.0</div>
@@ -348,7 +343,7 @@ function Panel({ p, w, path, close, me, partner, near, onTogether, onCook, setPa
         const s = w.stats ?? {}, days = Math.floor((Date.now() - new Date('2026-08-07T00:00:00+05:30').getTime()) / 864e5);
         return (
           <div className="col">
-            <h2>🏆 Our Milestones</h2>
+            <h2>Our Milestones</h2>
             <div className="grid3">
               {[['💞', 'days together', days], ['🏡', 'rooms built', Object.keys(w.rooms ?? {}).length], ['💋', 'kisses', s.kiss ?? 0], ['🤗', 'hugs', s.hug ?? 0], ['💃', 'dances', s.dance ?? 0], ['🪵', 'wood gathered', (s.wood ?? 0) + (s.sakuraWood ?? 0) + (s.azureWood ?? 0)], ['🏛️', 'ruins unsealed', Object.keys(w.ruins ?? {}).length], ['🎁', 'gifts sent', s.gift ?? 0], ['🍳', 'treats cooked', s.cook ?? 0]].map(([i, l, v]) => (
                 <div key={l as string} className="glass card center"><div style={{ fontSize: 22 }}>{i}</div><b style={{ fontSize: 20 }}>{v}</b><div className="small muted">{l}</div></div>
@@ -365,7 +360,7 @@ function Panel({ p, w, path, close, me, partner, near, onTogether, onCook, setPa
     <>
       <motion.div className="drawer-bg" onClick={close} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} />
       <motion.div className={'glass panel' + (p.id === 'station' ? ' wide' : '')} initial={{ opacity: 0, scale: 0.94, y: 10 }} animate={{ opacity: 1, scale: 1, y: 0 }} exit={{ opacity: 0, scale: 0.96 }} transition={spring}>
-        <button className="pill closex" onClick={close}>✕</button>
+        <button className="iconb closex" aria-label="Close" onClick={close}><X size={20} /></button>
         {body}
       </motion.div>
     </>
@@ -402,7 +397,7 @@ function Build({ w, path, close, pre }: { w: WorldDoc; path: string; close: () =
   };
   return (
     <div className="col">
-      <h2>🏡 {rooms.length ? 'Expand our house' : 'Build our first room'}</h2>
+      <h2>{rooms.length ? 'Expand our house' : 'Build our first room'}</h2>
       {rooms.length > 0 && (
         <>
           <div className="small muted">Where should the new room go?</div>
@@ -428,7 +423,7 @@ function Wish({ w, path, kind, close }: { w: WorldDoc; path: string; kind: strin
   const list = Object.entries(w.wishes ?? {}).sort((a, b) => b[1].at - a[1].at);
   return (
     <div className="col">
-      <h2>{kind === 'jar' ? '🫙 Wish Jar' : '💍 Our Wishlist Wall'}</h2>
+      <h2>{kind === 'jar' ? 'Wish Jar' : 'Our Wishlist Wall'}</h2>
       <div className="row">
         <input className="field grow" value={t} maxLength={140} placeholder={kind === 'jar' ? 'I wish…' : 'Before & after we marry, we will…'} onChange={(e) => setT(e.target.value)} />
         <Tap className="btn" disabled={!t.trim()} onClick={() => { patch(path, { [`wishes.w${Date.now().toString(36)}`]: { text: t.trim(), by: me, at: Date.now() } }); send('world', `added a wish: ${t.trim()}`); sound('shimmer'); setT(''); }}>Add</Tap>
@@ -445,7 +440,7 @@ function Piano() {
   const song = [64, 64, 65, 67, 67, 65, 64, 62, 60, 60, 62, 64, 64, 62, 62];
   return (
     <div className="col center">
-      <h2>🎹 Music Studio</h2>
+      <h2>Music Studio</h2>
       <div className="keys">{keys.map((k, i) => <button key={k} onPointerDown={() => note(k)}>{'CDEFGABC'[i]}</button>)}</div>
       <Tap className="btn ghost" onClick={() => song.forEach((n, i) => setTimeout(() => note(n), i * 330))}>▶ Play our song</Tap>
     </div>
@@ -483,7 +478,7 @@ function Movie({ close }: { close: () => void }) {
   return (
     <motion.div className="movie" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={close}>
       <AnimatePresence mode="wait">
-        {pics.length ? <motion.img key={i} src={pics[i % pics.length]} initial={{ opacity: 0, scale: 1.06 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.9 }} /> : <h2>🎬 Add photos to start the reel</h2>}
+        {pics.length ? <motion.img key={i} src={pics[i % pics.length]} initial={{ opacity: 0, scale: 1.06 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.9 }} /> : <h2>Add photos to start the reel</h2>}
       </AnimatePresence>
       <div className="small muted" style={{ position: 'absolute', bottom: 16 }}>Our little film · tap to leave the cinema</div>
     </motion.div>

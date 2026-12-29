@@ -1,7 +1,11 @@
 // The game engine: one renderer, one live scene at a time (Overworld XOR Interior), fixed 45° iso camera rig,
 // camera-relative joystick movement, partner interpolation, pets, love meter, couple actions and adaptive resolution.
 import * as THREE from 'three';
-import { Chibi, petMesh, type Anim } from './chibi';
+import { petMesh, type Anim } from './chibi';
+import { Character } from './rig';
+import { MOMENTS, sample, type Moment } from './cutscene';
+import { Lamps, applyDay, skyEnvironment, tickDay } from './daylight';
+import { Toys } from './toys';
 import { Overworld } from './overworld';
 import { Interior } from './interior';
 import { Net, type Act, type Snap } from './net';
@@ -56,7 +60,9 @@ export class Engine implements EngineAPI {
   private o: EngineOpts;
   private renderer: THREE.WebGLRenderer; private camera: THREE.PerspectiveCamera;
   private cur!: SceneAPI; private net: Net;
-  private mine: Chibi; private them: Chibi;
+  private mine: Character; private them: Character;
+  private toys!: Toys; private lamps!: Lamps; private env: THREE.WebGLRenderTarget | null = null; private kissHeart!: THREE.Mesh; private pVel = new THREE.Vector3();
+  private cine = 0; private cam0 = new THREE.Vector3(); private cam1 = new THREE.Vector3();
   private shadows = new Shadows(24); private sparks = new Particles(420, softDot()); private hearts = new Particles(90, heartTex());
   private tether: THREE.Line; private tetherPos: Float32Array;
   private pets: Pet[] = [];
@@ -65,7 +71,7 @@ export class Engine implements EngineAPI {
   private joy = new THREE.Vector2(); private keys = new Set<string>();
   private animUntil = 0; private animOverride: Anim | null = null;
   private pSnap: Snap | null = null; private pPos = new THREE.Vector3(); private pYaw = 0; private pSeen = 0; private pAirY = 0;
-  private moment: { kind: string; from: Who; until: number; mx: number; mz: number; my: number; tx: number; tz: number; yaw: number; ptx: number; ptz: number; pyaw: number; gap: number } | null = null;
+  private moment: { kind: string; from: Who; spec: Moment; phase: 'go' | 'play'; start: number; until: number; mx: number; mz: number; my: number; dx: number; dz: number; yaw: number; pyaw: number; beat: number } | null = null;
   private momentEl: HTMLDivElement | null = null; private momentHeartT = 0; private camD = 23;
   private love = 0; private holdingWho: Who | null = null; private lastHarvest = 0; private pHarvest = 0;
   private timeScale = 1; private stopUntil = 0; private shakeA = 0;
@@ -93,10 +99,18 @@ export class Engine implements EngineAPI {
     this.resize();
     window.addEventListener('resize', this.resize);
     window.addEventListener('keydown', this.kd); window.addEventListener('keyup', this.ku);
-    this.mine = new Chibi(PEOPLE[this.me].look, PEOPLE[this.me].name, PEOPLE[this.me].aura);
-    this.them = new Chibi(PEOPLE[this.partner].look, PEOPLE[this.partner].name, PEOPLE[this.partner].aura);
+    this.mine = new Character(this.me, PEOPLE[this.me].name, PEOPLE[this.me].aura);
+    this.them = new Character(this.partner, PEOPLE[this.partner].name, PEOPLE[this.partner].aura);
     // Shaurya stands on the left and reaches with his left hand, Arushi on the right with her right
     this.mine.handSide = this.me === 'shaurya' ? 'L' : 'R'; this.them.handSide = this.partner === 'shaurya' ? 'L' : 'R';
+    if (Q.pbr) this.env = skyEnvironment(this.renderer);
+    this.lamps = new Lamps();
+    const hs = new THREE.Shape(); hs.moveTo(0, -0.1); hs.bezierCurveTo(-0.16, 0.02, -0.1, 0.14, 0, 0.065); hs.bezierCurveTo(0.1, 0.14, 0.16, 0.02, 0, -0.1);
+    const hg = new THREE.ExtrudeGeometry(hs, { depth: 0.035, bevelEnabled: true, bevelSize: 0.018, bevelThickness: 0.018, bevelSegments: 4, curveSegments: 14 }); hg.center();
+    this.kissHeart = new THREE.Mesh(hg, new THREE.MeshStandardMaterial({ color: 0xff4f8c, roughness: 0.25, emissive: 0xff3e7a, emissiveIntensity: 0.55 })); this.kissHeart.visible = false;
+    this.toys = new Toys();   // after the graphics level is known: its materials depend on it
+    this.toys.onKick = (i, p, v) => this.net.quick({ k: 'ball', t: Date.now(), d: { i, p, v } });
+    this.toys.onBounce = (hard, water, p) => { const far = Math.hypot(p.x - this.player.x, p.z - this.player.z); if (far < 9) sound(water ? 'splash' : 'land', { vol: Math.min(0.6, hard) * (1 - far / 10), rate: water ? 1.2 : 1.5 }); };
     this.tetherPos = new Float32Array(20 * 3);
     const tg = new THREE.BufferGeometry(); tg.setAttribute('position', new THREE.BufferAttribute(this.tetherPos, 3));
     this.tether = new THREE.Line(tg, new THREE.LineBasicMaterial({ color: 0xffb3d4, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }));
@@ -114,11 +128,13 @@ export class Engine implements EngineAPI {
   }
 
   /* ---------- scene lifecycle ---------- */
-  private owned(): THREE.Object3D[] { return [this.mine.root, this.them.root, this.shadows.mesh, this.sparks.points, this.hearts.points, this.tether, ...this.pets.map((p) => p.mesh)]; }
+  private owned(): THREE.Object3D[] { return [this.mine.root, this.them.root, this.shadows.mesh, this.sparks.points, this.hearts.points, this.tether, this.toys.group, this.kissHeart, ...this.lamps.lights, ...this.pets.map((p) => p.mesh)]; }
   private post: Post | null = null; private slowFor = 0; private sunW = new THREE.Vector3();
   private mount(s: SceneAPI) {
-    this.cur = s;
-    this.post?.setScene(s.scene);
+    this.cur = s; this.toys.reset(); this.lamps.reset();
+    if (this.env) s.scene.environment = this.env.texture;
+    if (Q.pbr) { tickDay(); applyDay(s.scene, s.kind === 'inside'); }
+    this.post?.setScene(s.scene); if (this.post) this.post.indoor = s.kind === 'inside';
     this.shadows.mesh.visible = !Q.shadows;                   // real shadows replace the blob shadows on high
     (s as any).captureImpostors?.(this.renderer, this.camera);
     s.setWorld(this.world, this);
@@ -228,7 +244,7 @@ export class Engine implements EngineAPI {
   eat(id: string) {
     const I = item(id); if (I.cat !== 'treat' || (this.world.inv?.[id] ?? 0) < 1) return;
     this.patch({}, { [`inv.${id}`]: -1, [`stats.ate`]: 1 });
-    this.play('kiss', 0.8); sound('pop'); sound('ding', { delay: 0.25 }); this.fx('heart', this.player.x, this.player.y + 1.4, this.player.z, 8);
+    this.play('eat', 0.9); sound('pop'); sound('ding', { delay: 0.25 }); this.fx('heart', this.player.x, this.player.y + 1.4, this.player.z, 8);
     const until = performance.now() + 180_000;
     if (I.buff === 'speed') this.buffs.push({ b: 'speed', until });
     if (I.buff === 'hearts') this.buffs.push({ b: 'hearts', until });
@@ -261,47 +277,50 @@ export class Engine implements EngineAPI {
     else this.net.act({ k: 'couple', t, d: { kind } });
     this.coupleFx(kind, this.me);
   }
-  /** both step together, face each other, the camera leans in, a caption pops and hearts stream */
+  /** both walk up to each other, then a short close-up scene plays (see cutscene.ts) */
   private startMoment(kind: string, from: Who) {
-    const P = this.player;
-    const SPEC: Record<string, [number, number, string]> = {
-      hug: [0.8, 2.8, '🤗 Hug!'], kiss: [0.92, 2.6, '💋 Kiss!'], pat: [1.0, 2.6, '🫳 Head pat!'], dance: [1.4, 3.4, '💃 Dance together!'],
-      whisper: [0.88, 2.8, ''],                         // the speech bubble is the caption hands: [0.95, 2.0, '🤝 Holding hands'],
-    };
-    const [gap, secs, label] = SPEC[kind] ?? [0.6, 2.4, '💞'];
-    // stand side by side across the screen (Shaurya left, Arushi right on both phones), angled a little toward the camera
-    const tilt = 0, rx = Math.cos(YAW), rz = -Math.sin(YAW), fx = -Math.sin(YAW), fz = -Math.cos(YAW);
-    const ax = rx * Math.cos(tilt) + fx * Math.sin(tilt), az = rz * Math.cos(tilt) + fz * Math.sin(tilt);
-    const side = this.me === 'shaurya' ? 1 : -1;                     // +1: my partner is to my right
-    const dx = ax * side, dz = az * side;
-    const mx = (P.x + this.pPos.x) / 2, mz = (P.z + this.pPos.z) / 2;
-    // face each other, but cheated a third of the way toward the camera so both faces are visible (stage trick)
-    const yaw = kind === 'hands' ? YAW : angLerp(Math.atan2(dx, dz), YAW, 0.38);
-    const pyawFace = kind === 'hands' ? YAW : angLerp(Math.atan2(-dx, -dz), YAW, 0.38);
-    this.moment = { kind, from, until: performance.now() + secs * 1000, mx, mz, my: Math.max(P.y, this.pPos.y), gap,
-      tx: mx - (dx * gap) / 2, tz: mz - (dz * gap) / 2, yaw, ptx: mx + (dx * gap) / 2, ptz: mz + (dz * gap) / 2, pyaw: pyawFace };
-    this.vel.set(0, 0); this.animOverride = null;
-    this.momentEl?.remove();
-    this.momentEl = null;
-    if (label) { const el = document.createElement('div'); el.className = 'moment'; el.textContent = label; this.o.overlay.appendChild(el); this.momentEl = el; }
+    const P = this.player, spec = MOMENTS[kind] ?? MOMENTS.hands, now = this.t * 1000;
+    // side by side across the screen (Shaurya left, Arushi right on both phones), facing each other
+    const side = this.me === 'shaurya' ? 1 : -1, dx = Math.cos(YAW) * side, dz = -Math.sin(YAW) * side, face = kind === 'hands';
+    this.moment = { kind, from, spec, phase: 'go', start: now, until: now + 1500 + spec.secs * 1000, mx: (P.x + this.pPos.x) / 2, mz: (P.z + this.pPos.z) / 2, my: P.y, dx, dz,
+      yaw: face ? YAW : Math.atan2(dx, dz), pyaw: face ? YAW : Math.atan2(-dx, -dz), beat: 0 };
+    this.vel.set(0, 0); this.animOverride = null; this.kissHeart.visible = false;
+    this.momentEl?.remove(); this.momentEl = null;
+    if (spec.label) { const el = document.createElement('div'); el.className = 'moment'; el.textContent = spec.label; this.o.overlay.appendChild(el); this.momentEl = el; }
   }
+  private endMoment() { this.moment = null; this.momentEl?.remove(); this.momentEl = null; this.kissHeart.visible = false; }
+  /** where the two stand right now (the dance slowly turns around its middle) */
+  private places(m: NonNullable<Engine['moment']>, t: number) {
+    const a = m.kind === 'dance' && m.phase === 'play' ? Math.min(1, t / 0.8) * t * 0.75 : 0, c = Math.cos(a), s = Math.sin(a), dx = m.dx * c + m.dz * s, dz = -m.dx * s + m.dz * c, g = m.spec.gap / 2;
+    return { mx: m.mx - dx * g, mz: m.mz - dz * g, px: m.mx + dx * g, pz: m.mz + dz * g, a };
+  }
+  private momentAnim(m: NonNullable<Engine['moment']>, who: Who): Anim { return m.spec.anims[m.from === who ? 0 : 1] as Anim; }
   /** where the partner should stand during a moment (used by the local solo-test bot) */
   momentForPartner() {
-    const m = this.moment;
-    if (!m || m.gap === 0 || performance.now() > m.until) return null;
-    const mine = m.from === this.me;
-    const anim = ({ hug: 'hug', kiss: 'kiss', pat: mine ? 'patted' : 'pat', dance: 'dance', whisper: mine ? 'listen' : 'whisper' } as Record<string, string>)[m.kind] ?? 'idle';
-    return { x: m.ptx, z: m.ptz, yaw: m.pyaw, anim: m.kind === 'hands' ? 'hands' : anim };
+    const m = this.moment; if (!m) return null;
+    const p = this.places(m, this.t - m.start / 1000);
+    return { x: p.px, z: p.pz, yaw: m.pyaw + p.a, anim: m.phase === 'go' ? 'walk' : this.momentAnim(m, this.partner) as string };
+  }
+  /** sounds, hearts and the flying kiss, on the beats of the scene */
+  private momentBeats(m: NonNullable<Engine['moment']>, t: number, dt: number) {
+    const at = (b: number, when: number, f: () => void) => { if (m.beat === b && t >= when) { m.beat++; f(); } };
+    const S = m.from === this.me ? this.mine : this.them, R = S === this.mine ? this.them : this.mine, y = m.my;
+    if (m.kind === 'kiss') {
+      at(0, 0.5, () => sound('kiss')); at(1, 1.0, () => { S.handWorld('R', this.cam0); this.kissHeart.visible = true; sound('sparkle', { delay: 0.05, vol: 0.6 }); });
+      if (m.beat === 2) {
+        const k = Math.min(1, (t - 1.0) / 0.5), e = k * k * (3 - 2 * k), H = this.kissHeart; this.v1.set(0, 1.14, 0.33).multiplyScalar(R.size); R.root.localToWorld(this.v1);
+        H.position.lerpVectors(this.cam0, this.v1, e); H.position.y += Math.sin(e * Math.PI) * 0.16; H.rotation.set(0, YAW, Math.sin(t * 14) * 0.18); H.scale.setScalar(0.35 + 0.65 * Math.min(1, k * 3));
+        if (Math.random() < dt * 40) this.hearts.burst(H.position.x, H.position.y, H.position.z, 1, 0xff9ec4, 0.12, 0.25, 0.12, 0.7, false);
+        if (k >= 1) { m.beat = 3; H.visible = false; sound('chime'); this.hearts.burst(this.v1.x, this.v1.y + 0.1, this.v1.z, 16, 0xff5f97, 0.8, 0.9, 0.16, 1.5, false); }
+      }
+    } else at(0, m.kind === 'hug' ? 0.7 : 0.35, () => {
+      sound(m.kind === 'hug' ? 'hug' : m.kind === 'pat' ? 'squish' : m.kind === 'dance' ? 'chime' : 'shimmer'); sound('sparkle', { delay: 0.25, vol: 0.5 });
+      this.hearts.burst(m.mx, y + 1.75, m.mz, 7, 0xffa3c4, 0.7, 0.6, 0.15, 1.7, false);
+    });
+    if ((this.momentHeartT -= dt) <= 0) { this.momentHeartT = 0.42; const who = m.kind === 'pat' || m.kind === 'kiss' ? (m.beat > 0 ? R : null) : null, w = who ? who.headWorld(this.v1) : this.v1.set(m.mx, y + 1.62, m.mz); if (t > 1.2) this.hearts.burst(w.x, w.y + 0.2, w.z, 1, 0xff9ec4, 0.35, 0.5, 0.14, 1.8, false); }
   }
   private coupleFx(kind: string, from: Who) {
     if (kind !== 'hands' || this.holdingWho) this.startMoment(kind, from);
-    const mx = (this.player.x + this.pPos.x) / 2, mz = (this.player.z + this.pPos.z) / 2, my = Math.max(this.player.y, this.pPos.y) + 1.6;
-    this.hearts.burst(mx, my, mz, kind === 'kiss' ? 22 : 14, kind === 'kiss' ? 0xff3e8a : 0xffb3d4, 1.2, 1.6, 0.5, 1.6, false);
-    if (kind === 'kiss') { sound('kiss'); sound('sparkle', { delay: 0.35, vol: 0.6 }); }
-    else if (kind === 'hug') { sound('hug'); sound('sparkle', { delay: 0.2, vol: 0.6 }); }
-    else if (kind === 'pat') { sound('squish'); sound('chime', { delay: 0.2 }); }
-    else if (kind === 'dance') { sound('chime'); sound('shimmer', { delay: 0.3 }); }
-    else sound('shimmer');
     if (from === this.me && ['hug', 'kiss', 'dance'].includes(kind)) this.patch({}, this.quest(kind));
     this.o.onCouple(kind, from);
   }
@@ -313,6 +332,7 @@ export class Engine implements EngineAPI {
     }
     if (a.k === 'whisper') { this.bubble(this.partner, a.d.text); this.startMoment('whisper', this.partner); sound('pop'); }
     if (a.k === 'harvest') this.pHarvest = Date.now();
+    if (a.k === 'ball') this.toys.remote(a.d);
     if (a.k === 'key' || a.k === 'hit') this.coop.partner(a.k, a.d);
     if (a.k === 'gift') { this.launchParcel(a.d.item, false); sound('gift'); }
     if (a.k === 'gift' || a.k === 'ct') this.o.onPartnerAct(a);
@@ -406,7 +426,7 @@ export class Engine implements EngineAPI {
   private loop = (now: number) => {
     if (!this.alive) return;
     this.raf = requestAnimationFrame(this.loop);
-    let dt = Math.min(0.05, (now - this.last) / 1000); this.last = now;
+    let dt = Math.min(0.05, Math.max(0, (now - this.last) / 1000)); this.last = now;
     this.frames++; this.fpsT += dt;
     if (this.fpsT >= 1.5) { this.fps = Math.round(this.frames / this.fpsT); this.frames = 0; this.fpsT = 0; this.adapt(); }
     if (now < this.stopUntil) dt *= 0.05;                      // hit-stop
@@ -435,12 +455,21 @@ export class Engine implements EngineAPI {
     else if (this.fps >= 58 && this.dpr < this.maxDpr) { if ((this.goodFor += 1) > 5) { this.dpr = Math.min(this.maxDpr, this.dpr + 0.25); this.goodFor = 0; this.resize(); } }
   }
 
+  /** tell a character where the other one is: hands meet, heads turn */
+  private relate(ch: Character, other: { x: number; y: number; z: number }, anim: Anim, scene: boolean) {
+    const dx = other.x - ch.root.position.x, dz = other.z - ch.root.position.z, d = Math.hypot(dx, dz), r = ch.root.rotation.y, c = Math.cos(r), s = Math.sin(r), here = this.them.root.visible;
+    ch.mate = here && (scene || (anim === 'hands' && d < 0.95)) ? { x: dx * c - dz * s, z: dx * s + dz * c } : null;
+    ch.lookAt = here && d < 3.4 && (scene || ch.speed < 0.3) ? (ch.lookAt ?? new THREE.Vector3()).set(other.x, other.y + 1.38, other.z) : null;
+  }
+
+  private shot = { x: 0, y: 1, z: 0, d: 6, yaw: YAW, pitch: 0.2 };
   private step(dt: number, now: number) {
     const P = this.player, S = this.cur;
     // --- camera-relative joystick: moveDir = normalize(camRight * joyX + camForward * (-joyY))
-    let mo = this.moment && performance.now() < this.moment.until ? this.moment : null;
-    if (!mo && this.moment) { this.moment = null; this.momentEl?.remove(); this.momentEl = null; }
-    if (mo && this.pSnap?.s !== S.kind) { this.moment = null; this.momentEl?.remove(); this.momentEl = null; mo = null; }
+    const ck = this.t * 1000;                                   // scenes run on the animation clock, so slow frames never skip acting
+    if (this.moment && (ck > this.moment.until || this.pSnap?.s !== S.kind)) this.endMoment();
+    if (this.moment?.phase === 'play' && ck - this.moment.start > 1500 && (this.joy.length() > 0.5 || ['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].some((k) => this.keys.has(k)))) this.endMoment();   // walk away any time
+    const mo = this.moment, moT = mo ? (ck - mo.start) / 1000 : 0, pl = mo ? this.places(mo, moT) : null;
     let jx = mo ? 0 : this.joy.x, jy = mo ? 0 : this.joy.y;
     if (this.keys.size && !mo) { jx += (this.keys.has('d') || this.keys.has('arrowright') ? 1 : 0) - (this.keys.has('a') || this.keys.has('arrowleft') ? 1 : 0); jy += (this.keys.has('s') || this.keys.has('arrowdown') ? 1 : 0) - (this.keys.has('w') || this.keys.has('arrowup') ? 1 : 0); }
     const fwdX = -Math.sin(YAW), fwdZ = -Math.cos(YAW), rgtX = Math.cos(YAW), rgtZ = -Math.sin(YAW);
@@ -448,7 +477,7 @@ export class Engine implements EngineAPI {
     const mag = Math.min(1, Math.hypot(jx, jy));
     // holding hands: the follower drifts to the leader's side while idle
     if (!mo && this.holdingWho === this.partner && mag < 0.05 && this.pSnap?.s === S.kind) {
-      const tx = this.pPos.x + Math.cos(this.pYaw) * 0.75, tz = this.pPos.z - Math.sin(this.pYaw) * 0.75, d = Math.hypot(tx - P.x, tz - P.z);
+      const sd = (this.partner === 'shaurya' ? 1 : -1) * 0.6, tx = this.pPos.x + Math.cos(this.pYaw) * sd, tz = this.pPos.z - Math.sin(this.pYaw) * sd, d = Math.hypot(tx - P.x, tz - P.z);
       if (d > 0.25) { mx = (tx - P.x) / d; mz = (tz - P.z) / d; }
     }
     const ml = Math.hypot(mx, mz), surf: Surface = S.surface(P.x, P.z, P.y), swimming = S instanceof Interior && S.inPool(P.x, P.z, P.y);
@@ -477,24 +506,28 @@ export class Engine implements EngineAPI {
     }
     else if (P.y - g > 0.08) this.grounded = false;
     if (this.grounded && P.y - g < 0.5) P.y = g;
-    if (mo && mo.gap) {
-      const k = 1 - Math.exp(-9 * dt), mx2 = P.x + (mo.tx - P.x) * k, mz2 = P.z + (mo.tz - P.z) * k;
-      if (S.ground(mx2, mz2, P.y + 0.5) !== null) { P.x = mx2; P.z = mz2; }
-      if (mo.kind !== 'dance') this.yaw = angLerp(this.yaw, mo.yaw, k);
+    let goV = 0;
+    if (mo && pl) {
+      const ex = pl.mx - P.x, ez = pl.mz - P.z, d = Math.hypot(ex, ez), pd = Math.hypot(pl.px - this.pPos.x, pl.pz - this.pPos.z);
+      if (mo.phase === 'go') {
+        const st = Math.min(d, 2.8 * dt), x = P.x + (ex / (d || 1)) * st, z = P.z + (ez / (d || 1)) * st; if (S.ground(x, z, P.y + 0.5) !== null) { P.x = x; P.z = z; }
+        goV = d > 0.05 ? 2.6 : 0; this.yaw = angLerp(this.yaw, d > 0.3 ? Math.atan2(ex, ez) : mo.yaw, 1 - Math.exp(-10 * dt));
+        if ((d < 0.06 && pd < 0.1) || ck - mo.start > 1500) { mo.phase = 'play'; mo.start = ck; mo.until = ck + mo.spec.secs * 1000; mo.my = P.y; }
+      } else { const k = 1 - Math.exp(-9 * dt), x = P.x + ex * k, z = P.z + ez * k; if (S.ground(x, z, P.y + 0.5) !== null) { P.x = x; P.z = z; } this.yaw = angLerp(this.yaw, mo.yaw + pl.a, k); }
     }
-    const spd = mo ? 0 : Math.hypot(this.vel.x, this.vel.y);
-    if (spd > 0.3) this.yaw = angLerp(this.yaw, Math.atan2(this.vel.x, this.vel.y), 1 - Math.exp(-12 * dt));
+    const spd = mo ? goV : Math.hypot(this.vel.x, this.vel.y);
+    if (spd > 0.3 && !mo) this.yaw = angLerp(this.yaw, Math.atan2(this.vel.x, this.vel.y), 1 - Math.exp(-12 * dt));
     // splash when stepping into water
     const inWater = wading || swimming;   // the lagoon/streams and the indoor pool both splash as you step in
     if (inWater !== this.wasWater) { if (inWater) { sound('splash', { vol: swimming ? 0.8 : 0.6 }); this.fx('splash', P.x, P.y + 0.2, P.z, swimming ? 16 : 10); } this.wasWater = inWater; }
     // my chibi
     const over = this.animOverride && now < this.animUntil ? this.animOverride : null;
     if (over && spd > 0.8 && over !== 'hands') this.animOverride = null;
-    const mine = mo ? mo.from === this.me : false;
-    const moAnim: Anim | null = mo ? (({ hug: 'hug', kiss: 'kiss', pat: mine ? 'pat' : 'patted', dance: 'dance', whisper: mine ? 'whisper' : 'listen', hands: 'hands' } as Record<string, Anim>)[mo.kind] ?? null) : null;
-    const anim: Anim = swimming ? 'swim' : moAnim ?? over ?? (this.holdingWho ? 'hands' : spd > 0.3 ? 'walk' : 'idle');
+    const moAnim: Anim | null = mo ? (mo.phase === 'go' ? (goV ? 'walk' : 'idle') : this.momentAnim(mo, this.me)) : null;
+    const anim: Anim = moAnim ?? (swimming ? 'swim' : null) ?? over ?? (this.holdingWho ? 'hands' : spd > 0.3 ? 'walk' : 'idle');
     this.mine.play(anim); this.mine.speed = spd;
     this.mine.root.position.set(P.x, P.y, P.z); this.mine.root.rotation.y = this.yaw;
+    this.relate(this.mine, this.pPos, anim, !!mo && mo.phase === 'play');
     this.mine.update(dt, !this.grounded);
     // what's in my hand: the hotbar tool (or the rod while casting)
     const want = (anim === 'cast' ? 'rod' : this.heldId in TOOLS && this.toolFor(this.heldId as ToolId) ? this.heldId : 'none') as ToolId | 'none';
@@ -509,16 +542,26 @@ export class Engine implements EngineAPI {
     const ps = this.pSnap, sameScene = !!ps && ps.s === S.kind && performance.now() - this.pSeen < 20_000;
     this.them.root.visible = sameScene;
     if (ps && sameScene) {
-      const k = 1 - Math.exp(-(this.net.mode === 'p2p' ? 14 : 6) * dt);
-      const prev = this.v1.copy(this.pPos);
-      this.pPos.x += (ps.p[0] - this.pPos.x) * k; this.pPos.z += (ps.p[2] - this.pPos.z) * k; this.pPos.y += (ps.p[1] - this.pPos.y) * k;
-      if (this.pPos.distanceTo(this.v2.set(...ps.p)) > 6) this.pPos.set(...ps.p);
-      this.pYaw = angLerp(this.pYaw, ps.r, k);
-      this.them.speed = prev.distanceTo(this.pPos) / Math.max(dt, 1e-3);
-      this.them.play((ps.a as Anim) || 'idle');
+      const T = this.v1.set(...ps.p), prevX = this.pPos.x, prevZ = this.pPos.z;
+      if (mo && pl) {                                        // during a scene both phones place both people themselves
+        const ex = pl.px - this.pPos.x, ez = pl.pz - this.pPos.z, d = Math.hypot(ex, ez), st = mo.phase === 'go' ? Math.min(1, (2.8 * dt) / (d || 1)) : 1 - Math.exp(-9 * dt);
+        this.pPos.x += ex * st; this.pPos.z += ez * st; this.pPos.y += ((S.ground(this.pPos.x, this.pPos.z, P.y + 0.6) ?? P.y) - this.pPos.y) * (1 - Math.exp(-12 * dt)); this.pVel.set(0, 0, 0);
+        this.pYaw = angLerp(this.pYaw, mo.phase === 'go' && d > 0.3 ? Math.atan2(ex, ez) : mo.pyaw + pl.a, 1 - Math.exp(-10 * dt));
+      } else {
+        // critically damped follow: no jerks between the ten updates a second
+        const w = this.net.mode === 'p2p' ? 13 : 6.5, e = Math.exp(-w * dt);
+        for (const c of ['x', 'y', 'z'] as const) { const d = this.pPos[c] - T[c], q = (this.pVel[c] + w * d) * dt; this.pPos[c] = T[c] + (d + q) * e; this.pVel[c] = (this.pVel[c] - w * q) * e; }
+        if (this.pPos.distanceTo(T) > 6) { this.pPos.copy(T); this.pVel.set(0, 0, 0); }
+        this.pYaw = angLerp(this.pYaw, ps.r, 1 - Math.exp(-10 * dt));
+      }
+      const raw = Math.hypot(this.pPos.x - prevX, this.pPos.z - prevZ) / Math.max(dt, 1e-3); this.them.speed += (Math.min(raw, 7) - this.them.speed) * (1 - Math.exp(-14 * dt));
+      const pa: Anim = mo ? (mo.phase === 'go' ? 'walk' : this.momentAnim(mo, this.partner)) : (ps.a as Anim) || 'idle';
+      if (mo?.phase === 'play') this.them.speed = 0;
+      this.them.play(pa);
       this.them.setTool((ps.tl as ToolId) || 'none', ps.ti ?? 0);
       this.them.root.position.copy(this.pPos); this.them.root.rotation.y = this.pYaw;
-      this.them.update(dt, ps.p[1] - (S.ground(ps.p[0], ps.p[2], ps.p[1]) ?? ps.p[1]) > 0.15);
+      this.relate(this.them, this.player as any, pa, !!mo && mo.phase === 'play');
+      this.them.update(dt, !mo && ps.p[1] - (S.ground(ps.p[0], ps.p[2], ps.p[1]) ?? ps.p[1]) > 0.15);
       this.them.stepTick = false;
       if ((ps.b ?? 0) & 1 && this.them.speed > 0.6 && Math.random() < dt * 5) this.hearts.burst(this.pPos.x, this.pPos.y + 0.15, this.pPos.z, 1, 0xff7db5, 0.2, 0.5, 0.3, 1.2, false);
     }
@@ -545,7 +588,7 @@ export class Engine implements EngineAPI {
     const dist = sameScene ? Math.hypot(this.pPos.x - P.x, this.pPos.z - P.z) : 99;
     const near = dist < 2.6;
     this.love = THREE.MathUtils.clamp(this.love + (near ? dt * 0.28 : -dt * 0.04), 0, 1);
-    this.tether.visible = dist < 5.5;
+    this.tether.visible = dist < 5.5 && dist > 1 && !mo;
     if (this.tether.visible) {
       const syn = this.synergy() > 1;
       (this.tether.material as THREE.LineBasicMaterial).color.setHex(syn ? 0xffd27a : 0xffb3d4);
@@ -558,61 +601,66 @@ export class Engine implements EngineAPI {
       }
       this.tether.geometry.attributes.position.needsUpdate = true;
     }
-    if (near && (this.heartT -= dt) <= 0) { this.heartT = 0.45; this.hearts.burst((P.x + this.pPos.x) / 2, P.y + 1.5, (P.z + this.pPos.z) / 2, 1, 0xff9ec4, 0.4, 0.8, 0.35, 2.2, false); }
+    if (near && !mo && (this.heartT -= dt) <= 0) { this.heartT = 0.45; this.hearts.burst((P.x + this.pPos.x) / 2, P.y + 1.5, (P.z + this.pPos.z) / 2, 1, 0xff9ec4, 0.4, 0.8, 0.35, 2.2, false); }
     // shadows
     this.shadows.begin();
     this.shadows.put(P.x, S.ground(P.x, P.z, P.y + 0.1) ?? P.y, P.z, 0.9);
     if (sameScene) this.shadows.put(this.pPos.x, S.ground(this.pPos.x, this.pPos.z, this.pPos.y + 0.1) ?? this.pPos.y, this.pPos.z, 0.9);
     for (const p of this.pets) if (p.mesh.visible) this.shadows.put(p.x, p.y, p.z, 0.6);
+    this.toys.update(dt, S, [{ x: P.x, y: P.y, z: P.z, vx: mo ? 0 : this.vel.x, vz: mo ? 0 : this.vel.y, mine: true }, ...(sameScene ? [{ x: this.pPos.x, y: this.pPos.y, z: this.pPos.z, vx: this.pVel.x, vz: this.pVel.z, mine: false }] : [])], (x, y, z, k) => this.shadows.put(x, y, z, k));
     this.shadows.end();
     // context action: nearest interactable in reach (10x per second is plenty, and keeps garbage low)
     if ((this.ctxT -= dt) <= 0) { this.ctxT = 0.1; this.pickCtx(); }
     // scene + particles
     S.update(dt, this.t, this);
     this.sparks.update(dt); this.hearts.update(dt);
-    // camera: exponential spring follow with look-ahead, fixed 45° yaw / 42° pitch
-    this.camD += ((mo ? 11.5 : S.kind === 'over' ? 23 : 21) - this.camD) * (1 - Math.exp(-(mo ? 5 : 2.5) * dt));
-    const D = this.camD;
-    if (mo) this.look.set(mo.mx, mo.my + 1.3, mo.mz);
-    else this.look.set(P.x + this.vel.x * 0.35, P.y + 0.6, P.z + this.vel.y * 0.35);
-    if (mo && (this.momentHeartT -= dt) <= 0) {
-      this.momentHeartT = mo.kind === 'kiss' ? 0.16 : 0.26;
-      this.hearts.burst(mo.mx, mo.my + 1.45, mo.mz, mo.kind === 'kiss' ? 4 : 3, mo.kind === 'kiss' ? 0xff3e8a : 0xff9ec4, 0.7, 1.4, 0.6, 1.5, false);
+    // camera: smooth follow with look-ahead at the fixed iso angle; scenes blend into their own close-up path
+    this.camD += ((S.kind === 'over' ? 23 : 21) - this.camD) * (1 - Math.exp(-2.5 * dt));
+    this.look.set(P.x + this.vel.x * 0.35, P.y + 0.6, P.z + this.vel.y * 0.35);
+    this.camTarget.lerp(this.look, 1 - Math.exp(-(mo ? 4 : 8) * dt));
+    const playing = mo?.phase === 'play' ? mo : null; if (playing) this.momentBeats(playing, moT, dt);
+    if (playing) {
+      const s = sample(playing.spec.shots, moT), left = playing.from === 'shaurya', me0 = playing.from === this.me, A = me0 ? P : this.pPos, B = me0 ? this.pPos : P;
+      this.shot = { x: A.x + (B.x - A.x) * s.at, y: playing.my + s.h, z: A.z + (B.z - A.z) * s.at, d: s.d, yaw: YAW + s.yaw * (left ? 1 : -1), pitch: s.pitch };
     }
-    if (mo && this.momentEl) {
-      const [sx, sy] = this.project(mo.mx, mo.my + 2.25, mo.mz);
-      this.momentEl.style.transform = `translate(${sx}px, ${sy}px) translate(-50%, -100%)`;
-    }
-    this.camTarget.lerp(this.look, 1 - Math.exp(-8 * dt));
-    this.camOff.set(Math.sin(YAW) * Math.cos(PITCH) * D, Math.sin(PITCH) * D, Math.cos(YAW) * Math.cos(PITCH) * D);
-    this.camera.position.copy(this.camTarget).add(this.camOff);
+    this.cine += ((playing && playing.until - ck > 700 ? 1 : 0) - this.cine) * (1 - Math.exp(-3.4 * dt)); if (!playing && this.cine < 0.002) this.cine = 0;
+    const cq = this.cine * this.cine * (3 - 2 * this.cine), sh = this.shot, mixn = (a: number, b: number) => a + (b - a) * cq, cy = mixn(YAW, sh.yaw), cp = mixn(PITCH, sh.pitch), cd = this.camD * Math.pow(sh.d / this.camD, cq);
+    this.cam1.set(mixn(this.camTarget.x, sh.x), mixn(this.camTarget.y, sh.y), mixn(this.camTarget.z, sh.z));
+    this.camOff.set(Math.sin(cy) * Math.cos(cp) * cd, Math.sin(cp) * cd, Math.cos(cy) * Math.cos(cp) * cd);
+    this.camera.position.copy(this.cam1).add(this.camOff);
+    if (cq > 0.01) { const gc = S.ground(this.camera.position.x, this.camera.position.z, 30); if (gc !== null && S.kind === 'over') this.camera.position.y = Math.max(this.camera.position.y, gc + 0.45 * cq); }
     if (this.shakeA > 0.001) { this.camera.position.x += (Math.random() - 0.5) * this.shakeA; this.camera.position.y += (Math.random() - 0.5) * this.shakeA; this.shakeA *= Math.exp(-14 * dt); }
-    this.camera.lookAt(this.camTarget);
+    this.camera.lookAt(this.cam1);
+    if (this.post) { this.post.dof = cq * (playing?.spec.dof ?? 0.6); this.post.focus = this.camera.position.distanceTo(this.cam1); this.post.groundY = P.y; }
+    this.mine.label.visible = false; this.them.label.visible = cq < 0.3;
+    if (Q.pbr) { tickDay(); applyDay(S.scene, S.kind === 'inside'); this.lamps.update(dt, this.t, S.scene, this.cam1, S.kind === 'inside'); }
     LIGHT.caustT.value = this.t;
     const L = S.scene.userData.light as { sun: THREE.DirectionalLight } | null;
     if (L?.sun) {
-      const snap = 34 / Q.shadowSize, tx = Math.round(this.camTarget.x / snap) * snap, tz = Math.round(this.camTarget.z / snap) * snap;
-      L.sun.target.position.set(tx, this.camTarget.y, tz); L.sun.position.copy(L.sun.target.position).addScaledVector(LIGHT.sunDir.value, 40);
+      // the shadow box tightens around you in close-ups, so faces get crisp shadows
+      const half = 17 + (4 - 17) * cq, sc = L.sun.shadow.camera; if (Math.abs(sc.right - half) > 0.01) { sc.left = sc.bottom = -half; sc.right = sc.top = half; sc.updateProjectionMatrix(); L.sun.shadow.normalBias = 0.03 * (half / 17); }
+      const snap = (half * 2) / Q.shadowSize, tx = Math.round(this.cam1.x / snap) * snap, tz = Math.round(this.cam1.z / snap) * snap;
+      L.sun.target.position.set(tx, this.cam1.y, tz); L.sun.position.copy(L.sun.target.position).addScaledVector(LIGHT.sunDir.value, 40);
       L.sun.target.updateMatrixWorld();
     }
-    this.sunW.copy(this.camTarget).addScaledVector(LIGHT.sunDir.value, 120);
+    this.sunW.copy(this.cam1).addScaledVector(LIGHT.sunDir.value, 120);
     // see-through hole around me (canopies/pillars in front dissolve)
     this.camera.updateMatrixWorld();
     this.v2.set(P.x, P.y + 0.85, P.z).project(this.camera);
     const db = this.renderer.getDrawingBufferSize(this.dbs);
-    SEE.uP.value.set((this.v2.x * 0.5 + 0.5) * db.x, (this.v2.y * 0.5 + 0.5) * db.y); SEE.uR.value = db.y * (mo ? 0.17 : 0.12); SEE.uZ.value = this.v2.z * 0.5 + 0.5 - 0.0004;
+    SEE.uP.value.set((this.v2.x * 0.5 + 0.5) * db.x, (this.v2.y * 0.5 + 0.5) * db.y); SEE.uR.value = db.y * (0.12 + 4 * cq); SEE.uZ.value = this.v2.z * 0.5 + 0.5 - 0.0004 - 0.01 * cq;
     // DOM overlays
     const tnow = performance.now();
     this.bubbles = this.bubbles.filter((b) => {
       if (tnow > b.until) { this.park('bubble', b.el); return false; }
-      const pos = b.who === this.me ? P : this.pPos, [sx, sy] = this.project(pos.x, pos.y + 2.4, pos.z);
+      const pos = b.who === this.me ? P : this.pPos, [sx, sy] = this.project(pos.x, pos.y + 2.05, pos.z);
       b.el.style.transform = `translate(${sx}px, ${sy}px) translate(-50%, -100%)`;
       b.el.style.opacity = b.who === this.me || sameScene ? '1' : '0';
       return true;
     });
     for (const w of [this.me, this.partner]) {
       const el = this.speakEl[w]; if (!el) continue;
-      const pos = w === this.me ? P : this.pPos, [sx, sy] = this.project(pos.x, pos.y + 2.25, pos.z);
+      const pos = w === this.me ? P : this.pPos, [sx, sy] = this.project(pos.x, pos.y + 2.02, pos.z);
       el.style.transform = `translate(${sx}px, ${sy}px) translate(-50%, -100%)`; el.style.opacity = w === this.me || sameScene ? '1' : '0';
     }
     this.pops = this.pops.filter((p) => {
@@ -714,6 +762,7 @@ export class Engine implements EngineAPI {
     [this.sparks.points, this.hearts.points, this.tether, this.shadows.mesh].forEach((o: any) => { o.geometry.dispose(); o.material.dispose(); });
     this.bubbles.forEach((b) => b.el.remove()); this.pops.forEach((p) => p.el.remove()); Object.values(this.pool).flat().forEach((e) => e.remove()); Object.values(this.speakEl).forEach((e) => e?.remove());
     this.parcels.forEach((p) => p.mesh.geometry.dispose());
+    this.toys.dispose(); this.kissHeart.geometry.dispose(); (this.kissHeart.material as THREE.Material).dispose(); this.env?.dispose();
     this.post?.dispose();
     this.renderer.dispose(); this.renderer.forceContextLoss();
   }

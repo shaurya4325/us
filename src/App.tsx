@@ -1,4 +1,5 @@
 import { AnimatePresence, motion } from 'framer-motion';
+import { Menu, RotateCw, X } from 'lucide-react';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { PEOPLE, type Who } from './config/people';
 import { moodById } from './config/moodPhotos';
@@ -21,11 +22,11 @@ import { installedBuild } from './lib/updater';
 const World = lazy(() => import('./ui/World').then((m) => ({ default: m.World })));
 
 const DRAWERS = [
-  { id: 'care', icon: '🩺', ico: 'checkup', short: 'Checkup', label: 'Us Checkup & Open Heart', C: Checkup },
-  { id: 'arcade', icon: '🎮', ico: 'arcade', short: 'Arcade', label: 'The Velvet Arcade', C: Arcade },
-  { id: 'cuddle', icon: '🧸', ico: 'cuddle', short: 'Cuddle', label: 'Cuddle Corner', C: Cuddle },
-  { id: 'sunday', icon: '🕯️', ico: 'sunday', short: 'Sunday', label: 'Sunday Safe Space', C: Sunday },
-  { id: 'capsule', icon: '💍', ico: 'capsule', short: 'Someday', label: 'Until We Marry', C: Capsule },
+  { id: 'care', ico: 'checkup', short: 'Checkup', label: 'Us Checkup & Open Heart', C: Checkup },
+  { id: 'arcade', ico: 'arcade', short: 'Arcade', label: 'The Velvet Arcade', C: Arcade },
+  { id: 'cuddle', ico: 'cuddle', short: 'Cuddle', label: 'Cuddle Corner', C: Cuddle },
+  { id: 'sunday', ico: 'sunday', short: 'Sunday', label: 'Sunday Safe Space', C: Sunday },
+  { id: 'capsule', ico: 'capsule', short: 'Someday', label: 'Until We Marry', C: Capsule },
 ];
 const SKEY = 'us:session';
 // The passcode is never stored in the app or the repo. It hashes to our room id; only that room exists in Firestore,
@@ -49,7 +50,7 @@ export default function App() {
   }, []);
   return (
     <>
-      <div className="rotate"><div className="col center"><div style={{ fontSize: 48 }}>📱↻</div><h2>Turn your phone sideways</h2><div className="muted">us!! is played in landscape.</div></div></div>
+      <div className="rotate"><div className="col center"><RotateCw size={44} /><h2>Turn your phone sideways</h2><div className="muted">us!! is played in landscape.</div></div></div>
       <AutoUpdate />
       {!s ? <Pairing onPaired={(x) => { localStorage.setItem(SKEY, JSON.stringify(x)); setS(x); }} /> : (
         <VelvetProvider s={s}>
@@ -102,8 +103,9 @@ function Home({ onLeave }: { onLeave: () => void }) {
   const bothRef = useRef(both); bothRef.current = both;
   const enterWorld = useCallback(() => setPhase(bothRef.current ? 'world' : 'gate'), []);
 
+  const [dock, setDock] = useState(false);
   const D = DRAWERS.find((d) => d.id === drawer);
-  const menu = phase !== 'world';   // the calm opening menu (gate + countdown); the world keeps its blocky HUD
+  const menu = phase !== 'world';   // the calm opening menu (gate + countdown); the world has its own HUD (theme-world.css)
   const pm = moodById(states[partner].mood);
   return (
     <motion.div className={'app' + (menu ? ' menu' : '')} animate={{ rotate: tease?.kind === 'flip' ? 180 : 0 }} transition={{ type: 'spring', stiffness: 120, damping: 14 }}>
@@ -131,23 +133,26 @@ function Home({ onLeave }: { onLeave: () => void }) {
           </div>
         </nav>
       ) : (
-        <div className="hud dock glass">
-          {DRAWERS.map((d) => <button key={d.id} className={drawer === d.id ? 'on' : ''} title={d.label} onClick={() => setDrawer(drawer === d.id ? null : d.id)}>{d.icon}</button>)}
-          <button title="Settings" onClick={() => setSettings(true)}>⚙︎</button>
-          {me === 'shaurya' && <button title="Creator Update Studio" onClick={() => setStudio(true)}>🛠️</button>}
-        </div>
+        <nav className={'hud dock' + (dock ? ' open' : '')} aria-label="Our spaces">
+          <button className="dock-toggle" aria-label={dock ? 'Close menu' : 'Menu'} aria-expanded={dock} onClick={() => setDock(!dock)}>{dock ? <X size={22} /> : <Menu size={22} />}</button>
+          <div className="dock-items" {...(dock ? {} : { inert: '' })}>
+            {DRAWERS.map((d) => <button key={d.id} title={d.label} onClick={() => { setDock(false); setDrawer(d.id); }}><Ico name={d.ico} size={20} /><small>{d.short}</small></button>)}
+            <button title="Settings" onClick={() => { setDock(false); setSettings(true); }}><Ico name="settings" size={20} /><small>Settings</small></button>
+            {me === 'shaurya' && <button title="Creator Update Studio" onClick={() => { setDock(false); setStudio(true); }}><Ico name="studio" size={20} /><small>Studio</small></button>}
+          </div>
+        </nav>
       )}
       {status === 'denied' && <div className="hud banner" style={{ left: '50%', transform: 'translateX(-50%)', bottom: 8 }}>Live sync is blocked by Firestore rules — deploy firestore.us.rules.</div>}
       {!menu && <PresenceStage />}
-      <MoodRail />
+      {menu && <MoodRail />}
       <AnimatePresence>
         {D && (
           <>
             <motion.div key="bg" className="drawer-bg" onClick={() => setDrawer(null)} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} />
             <motion.div key="dr" className="glass drawer" initial={{ x: '-105%' }} animate={{ x: 0 }} exit={{ x: '-105%' }} transition={spring}>
               <div className="row" style={{ marginBottom: 10 }}>
-                <div className="grow"><div className="small muted drawer-kicker">{menu ? <Ico name={D.ico} size={16} /> : D.icon} {D.label}</div></div>
-                <Tap className="pill" onClick={() => setDrawer(null)}>✕</Tap>
+                <div className="grow"><div className="small muted drawer-kicker"><Ico name={D.ico} size={16} /> {D.label}</div></div>
+                <button className="iconb" aria-label="Close" onClick={() => setDrawer(null)}><X size={20} /></button>
               </div>
               <D.C />
             </motion.div>

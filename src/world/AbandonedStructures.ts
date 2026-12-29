@@ -150,7 +150,7 @@ export class Structures {
     SPIRIT.h0 = heightAt(SKY.x, SPIRIT.z - SPIRIT.hl!) + 0.05; SPIRIT.h1 = heightAt(SKY.x, SPIRIT.z + SPIRIT.hl!) + 0.05;
     const ring = new THREE.RingGeometry(0.5, 0.78, 24); ring.rotateX(-Math.PI / 2);
     for (const d of this.defs) {
-      const k = new Kit(true).strip(STRIP[d.id] ?? 'bricks'), g = new Kit();
+      const k = new Kit(true).strip(STRIP[d.id] ?? 'bricks'), g = new Kit(false, true);
       d.build(k, g);
       for (const [x, z] of d.runes ?? []) k.cyl(0.85, 0.9, 0.08, 0xd8d0e4, x, H(x, z) - 0.02, z, 16);
       // the chest: a body in the static mesh, the lid animates

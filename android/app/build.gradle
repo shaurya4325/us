@@ -1,5 +1,10 @@
 apply plugin: 'com.android.application'
 
+// the signing password lives in the private, git-ignored android/keystore.properties (or US_KS_PASS on CI)
+def ksProps = new Properties(), ksFile = rootProject.file('keystore.properties')
+if (ksFile.exists()) ksFile.withInputStream { ksProps.load(it) }
+def ksPass = System.getenv('US_KS_PASS') ?: ksProps.getProperty('password', 'throwaway')
+
 android {
     namespace "com.shaurya.us"
     compileSdk rootProject.ext.compileSdkVersion
@@ -20,9 +25,9 @@ android {
         release {
             // same key every build so updates install over the old app. CI writes it from the US_KEYSTORE_B64 secret.
             storeFile file(System.getenv("US_KEYSTORE") ?: "../release.keystore")
-            storePassword System.getenv("US_KS_PASS") ?: "us-4325-love"
+            storePassword ksPass
             keyAlias "us"
-            keyPassword System.getenv("US_KS_PASS") ?: "us-4325-love"
+            keyPassword ksPass
         }
     }
     buildTypes {

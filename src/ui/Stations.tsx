@@ -87,7 +87,7 @@ export function StationPanel({ station, w, path, me, partnerNear, partner, onTog
   if (station === 'anvil') return <Anvil w={w} path={path} toast={toast} />;
   return (
     <div className="col">
-      <h2>{B.icon} {B.name}</h2>
+      <h2>{B.name}</h2>
       {station === 'table' && (
         <div className="row tabs-row">{TABS.map((t) => <button key={t} className={'pill' + (tab === t ? ' on' : '')} onClick={() => { setTab(t); sound('tick'); }}>{t}</button>)}</div>
       )}
@@ -105,10 +105,10 @@ export function StationPanel({ station, w, path, me, partnerNear, partner, onTog
               <b>{recipeLabel(sel).name}</b>
               <CraftGrid r={sel} inv={inv} tog={false} />
               {station === 'furnace' && <div className="furnace"><i style={{ width: `${(prog ?? 0) * 100}%` }} /><span>🔥 {prog !== null ? 'Smelting…' : `${sel.secs ?? 2.5}s · wood is the fuel`}</span></div>}
-              <div className="row wrap" style={{ gap: 6 }}>
-                <button className="btn" disabled={!!owned(sel) || prog !== null || !canAfford(inv, sel.cost)} onClick={() => craft(sel, false)}>{owned(sel) ? '✓ Already ours' : station === 'hearth' ? '🍳 Cook' : station === 'furnace' ? '🔥 Smelt' : '🔨 Craft'}</button>
+              <div className="row wrap" style={{ gap: 8 }}>
+                <button className="btn" disabled={!!owned(sel) || prog !== null || !canAfford(inv, sel.cost)} onClick={() => craft(sel, false)}>{owned(sel) ? '✓ Already ours' : station === 'hearth' ? 'Cook' : station === 'furnace' ? 'Smelt' : 'Craft'}</button>
                 <button className={'btn ghost together' + (partnerNear ? ' live' : '')} disabled={!partnerNear || !!owned(sel) || !canAfford(inv, together(sel.cost))} onClick={() => craft(sel, true)}>
-                  💞 Craft Together −25%
+                  Craft together, 25% off
                 </button>
               </div>
               <div className="small muted">{partnerNear ? `${PEOPLE[partner].name} is right here: craft together for 25% off, double speed and an engraving.` : `Stand at the ${B.name.toLowerCase()} with ${PEOPLE[partner].name} to craft together (−25%, engraved).`}</div>
@@ -151,7 +151,7 @@ function Anvil({ w, path, toast }: { w: WorldDoc; path: string; toast: (a: strin
   };
   return (
     <div className="col">
-      <h2>⚒️ Starlight Anvil</h2>
+      <h2>Starlight Anvil</h2>
       <div className="small muted">Wood → Cloudstone → Sakura-Azure → Rose-Gold → Starlight. Each tier swings faster, hits harder and unlocks tougher stone.</div>
       {tools.map((t) => {
         const have = !!w.tools?.[t], cur = w.tiers?.[t] ?? 0, cost = UPGRADE[cur + 1] as Cost | undefined;
@@ -160,9 +160,9 @@ function Anvil({ w, path, toast }: { w: WorldDoc; path: string; toast: (a: strin
             <span className="slot"><Icon id={t} /></span>
             <div className="col grow" style={{ gap: 3 }}>
               <b>{TOOLS[t].name} · <span style={{ color: TIERS[cur].css }}>{tierName(cur)}</span></b>
-              <span className="pips">{TIERS.map((T, i) => <i key={i} style={{ background: i <= cur ? T.css : '#241a26' }} />)}</span>
+              <span className="pips">{TIERS.map((T, i) => <i key={i} style={{ background: i <= cur ? T.css : 'var(--m-step2)' }} />)}</span>
             </div>
-            {cost ? <div className="row" style={{ gap: 4 }}>{Object.entries(cost).map(([k, v]) => <span key={k} className={'slot sm' + ((w.inv?.[k] ?? 0) < (v ?? 0) ? ' short' : '')}><Icon id={k} /><b className="n">{v}</b></span>)}</div> : <span className="tag">MAX</span>}
+            {cost ? <div className="row" style={{ gap: 8 }}>{Object.entries(cost).map(([k, v]) => <span key={k} className={'slot sm' + ((w.inv?.[k] ?? 0) < (v ?? 0) ? ' short' : '')}><Icon id={k} /><b className="n">{v}</b></span>)}</div> : <span className="tag">MAX</span>}
             <button className="btn" disabled={!have || !cost || !canAfford(w.inv, cost)} onClick={() => up(t)}>{have ? (cost ? 'Upgrade' : '✨') : 'Craft first'}</button>
           </div>
         );
@@ -222,7 +222,7 @@ export function Quests({ w, path, me, toast }: { w: WorldDoc; path: string; me: 
   void me;
   return (
     <div className="col">
-      <h2>📜 Today's Co-Op Quests</h2>
+      <h2>Today's Co-Op Quests</h2>
       <div className="small muted">Three shared quests a day (new ones at midnight). Rewards go to both of you.</div>
       {qs.map((q) => {
         const p = Math.min(q.goal, st.p?.[q.ev] ?? 0), doneQ = p >= q.goal, got = !!st.c?.[q.id];
@@ -238,7 +238,7 @@ export function Quests({ w, path, me, toast }: { w: WorldDoc; path: string; me: 
           </div>
         );
       })}
-      <h3 style={{ marginTop: 8 }}>💫 Love Star shop · you have {stars}</h3>
+      <h3 style={{ marginTop: 8 }}>Love Star shop · you have {stars}</h3>
       <div className="grid2">
         {SHOP.map((s) => {
           const own = s.id !== 'plushStar' && !!w.unlocks?.[s.id];
@@ -260,12 +260,12 @@ export function Keepsakes({ w, me, partner }: { w: WorldDoc; me: Who; partner: W
   void me;
   return (
     <div className="col">
-      <h2>🧰 Keepsake Chest</h2>
-      <h3>✨ Crafted Together by Shaurya & Arushi</h3>
-      {eng.length ? <div className="row wrap" style={{ gap: 6 }}>{eng.slice(0, 24).map((e, i) => <span key={i} className="chip">💞 {e.item}</span>)}</div> : <div className="small muted">Nothing yet. Stand at a station together and press Craft Together.</div>}
-      <h3>🪨 Lore Memory Stones ({lore.length}/9)</h3>
+      <h2>Keepsake Chest</h2>
+      <h3>Crafted Together by Shaurya & Arushi</h3>
+      {eng.length ? <div className="row wrap" style={{ gap: 8 }}>{eng.slice(0, 24).map((e, i) => <span key={i} className="chip">💞 {e.item}</span>)}</div> : <div className="small muted">Nothing yet. Stand at a station together and press Craft Together.</div>}
+      <h3>Lore Memory Stones ({lore.length}/9)</h3>
       {lore.length ? lore.map((l, i) => <div key={i} className="glass card small"><b>{l!.title}</b><div className="muted">{l!.text}</div></div>) : <div className="small muted">Read the memory stones inside the unsealed ruins.</div>}
-      <h3>🎁 Gift parcels</h3>
+      <h3>Gift parcels</h3>
       <div className="small muted">{got} sent in total{sent.length ? ` · unopened at ${PEOPLE[partner].name}'s: ${sent.filter(([, n]) => n > 0).map(([k, n]) => `${item(k).icon}×${n}`).join(' ')}` : ''}</div>
     </div>
   );
@@ -277,11 +277,11 @@ export function Paint({ w, path, room, close }: { w: WorldDoc; path: string; roo
   const set = (k: 'wall' | 'floor', v: number) => { patch(path, { [`paint.${room}.${k}`]: v }); sound('squish'); sound('sparkle', { delay: 0.1 }); };
   return (
     <div className="col">
-      <h2>🖌️ Paint the {ROOMS[c.type].name}</h2>
+      <h2>Paint the {ROOMS[c.type].name}</h2>
       {(['wall', 'floor'] as const).map((k) => (
         <div key={k} className="col" style={{ gap: 6 }}>
           <b>{k === 'wall' ? 'Walls' : 'Floor'}</b>
-          <div className="row wrap" style={{ gap: 6 }}>
+          <div className="row wrap" style={{ gap: 8 }}>
             {PAINTS.map((p) => <button key={p} className={'swatch' + ((cur[k] ?? ROOMS[c.type][k]) === p ? ' on' : '')} style={{ background: '#' + p.toString(16).padStart(6, '0') }} onClick={() => set(k, p)} />)}
           </div>
         </div>

@@ -26,6 +26,7 @@ export function matcap() {
 }
 
 import { Q } from './quality';
+import { BIOMES, LAGOON, POND, SHRINE, STREAM, TIDE_POOLS } from '../data/biomes';
 import { maps, stripRange, type Strip, type Surface } from './textures';
 
 /* ---------------- materials: MatCap on the low tier, physically based (PBR) on medium/high ---------------- */
@@ -37,19 +38,19 @@ export function inject<T extends THREE.Material>(m: T, key: string, fn: (sh: THR
   return m;
 }
 /** the sun (shared by lights, subsurface scattering, the volumetric shafts and the grading pass) */
-export const LIGHT = { sunDir: { value: new THREE.Vector3(-0.55, 0.78, 0.18).normalize() }, caustT: { value: 0 } };
+export const LIGHT = { sunDir: { value: new THREE.Vector3(-0.55, 0.78, 0.18).normalize() }, caustT: { value: 0 }, day: { value: new THREE.Color(1, 1, 1) } };
 
 /** a surface material: MatCap (low) or MeshStandard with the surface's procedural normal / roughness / AO maps */
 export function pbr(kind: Surface = 'plain', opts: THREE.MeshStandardMaterialParameters & THREE.MeshMatcapMaterialParameters = {}) {
   if (!Q.pbr) { const { roughness, metalness, ...rest } = opts as any; void roughness; void metalness; return new THREE.MeshMatcapMaterial({ matcap: matcap(), vertexColors: true, ...rest }); }
   const M = Q.maps ? maps(kind) : null;
   const m = new THREE.MeshStandardMaterial({
-    vertexColors: true, roughness: M ? 1 : kind === 'skin' ? 0.6 : 0.86, metalness: 0,
+    vertexColors: true, roughness: M ? 1 : kind === 'skin' ? 0.52 : 0.86, metalness: 0,
     ...(M ? { map: M.detail, normalMap: M.normal, normalScale: new THREE.Vector2(kind === 'foliage' ? 0.4 : 0.9, kind === 'foliage' ? 0.4 : 0.9), roughnessMap: M.orm, aoMap: M.orm, aoMapIntensity: 0.85 } : {}),
     ...opts,
   });
-  if (Q.sss && (kind === 'foliage' || kind === 'skin')) subsurface(m, kind === 'skin' ? new THREE.Color(0xff8a7a) : new THREE.Color(0xc8ff9a), kind === 'skin' ? 0.55 : 0.8);
-  if (Q.caustics && (kind === 'ground' || kind === 'trim')) caustics(m);
+  if (Q.sss && (kind === 'foliage' || kind === 'skin')) subsurface(m, kind === 'skin' ? new THREE.Color(0xff8a7a) : new THREE.Color(0xfff2b8), kind === 'skin' ? 0.55 : 0.8);
+  if (Q.caustics && (kind === 'ground' || kind === 'trim')) caustics(m, kind === 'ground');
   return m;
 }
 export const mat = (opts: THREE.MeshMatcapMaterialParameters & THREE.MeshStandardMaterialParameters = {}) => pbr('plain', opts);
@@ -59,6 +60,19 @@ export const basic = (color: number, opts: THREE.MeshBasicMaterialParameters = {
   if (Q.bloom && opts.vertexColors) m.color.multiplyScalar(1.6);
   return m;
 };
+
+/** hair: two soft bands of light that slide along the strands as the head or the camera moves */
+export function sheen<T extends THREE.Material>(m: T): T {
+  if (!Q.pbr) return m;
+  return inject(m, 'sheen', (sh) => {
+    sh.uniforms.uSunDir = LIGHT.sunDir;
+    sh.fragmentShader = 'uniform vec3 uSunDir;\n' + sh.fragmentShader.replace('#include <opaque_fragment>', `
+      { vec3 L = normalize((viewMatrix * vec4(uSunDir, 0.0)).xyz), V = normalize(-vViewPosition), H = normalize(L + V), up = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+        vec3 T = normalize(up - normal * dot(up, normal) + 1e-4); float a = dot(normalize(T + normal * 0.12), H), b = dot(normalize(T - normal * 0.14), H), li = 0.35 + 0.65 * clamp(dot(normal, L) * 0.6 + 0.4, 0.0, 1.0);
+        outgoingLight += (vec3(1.0, 0.92, 0.84) * pow(max(0.0, 1.0 - a * a), 48.0) * 0.05 + diffuseColor.rgb * vec3(1.5, 1.1, 0.9) * pow(max(0.0, 1.0 - b * b), 14.0) * 0.34) * li; }
+      #include <opaque_fragment>`);
+  });
+}
 
 /** subsurface scattering (cheap): light that passes through leaves, petals and skin when the sun is behind them */
 export function subsurface<T extends THREE.Material>(m: T, tintC: THREE.Color, amount: number): T {
@@ -72,18 +86,21 @@ export function subsurface<T extends THREE.Material>(m: T, tintC: THREE.Color, a
   });
 }
 /** caustics: rippling light patterns on everything under water (pond, streams, lagoon floor, the indoor pool) */
-export function caustics<T extends THREE.Material>(m: T): T {
-  return inject(m, 'caustic', (sh) => {
-    sh.uniforms.uCT = LIGHT.caustT;
+export function caustics<T extends THREE.Material>(m: T, outdoors = false): T {
+  // outdoors, dry hollows also dip below the waterline, so the ground checks where the water really is
+  const f = (n: number) => n.toFixed(3), wet = !outdoors ? '1.0' : `max(${[[POND.x, POND.z, POND.r], [SHRINE.x, SHRINE.z, SHRINE.r], [LAGOON.x, LAGOON.z, LAGOON.r], ...TIDE_POOLS.map(([x, z]) => [x, z, 1.3])]
+    .map(([x, z, r]) => `step(distance(vCW.xz, vec2(${f(x)}, ${f(z)})), ${f(r + 0.3)})`).reduce((a, b) => `max(${a}, ${b})`)}, step(abs(vCW.z - ${f(BIOMES.sakura.cz)} - 5.5 * sin((vCW.x - ${f(BIOMES.sakura.cx)}) * 0.16 + 0.5)), 2.6) * step(${f(STREAM.x0 - 2)}, vCW.x) * step(vCW.x, ${f(STREAM.x1 + 2)}))`;
+  return inject(m, 'caustic' + (outdoors ? 'Out' : ''), (sh) => {
+    sh.uniforms.uCT = LIGHT.caustT; sh.uniforms.uDay = LIGHT.day;
     sh.vertexShader = 'varying vec3 vCW;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n vCW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-    sh.fragmentShader = 'uniform float uCT; varying vec3 vCW;\n' + sh.fragmentShader.replace('#include <opaque_fragment>', `
-      { float under = smoothstep(-0.1, -0.42, vCW.y) * (1.0 - smoothstep(-2.2, -3.0, vCW.y)) * step(vCW.y, 2.0);
+    sh.fragmentShader = 'uniform float uCT; uniform vec3 uDay; varying vec3 vCW;\n' + sh.fragmentShader.replace('#include <opaque_fragment>', `
+      { float under = smoothstep(-0.1, -0.42, vCW.y) * (1.0 - smoothstep(-2.2, -3.0, vCW.y)) * step(vCW.y, 2.0) * ${wet};
         if (under > 0.0) {
           vec2 p = vCW.xz * 1.6; float t = uCT;
           vec2 w = vec2(sin(p.y * 1.3 + t * 1.1), cos(p.x * 1.1 - t * 0.9)) * 0.6;
           float c1 = abs(sin(p.x + w.x + t * 0.7) + sin(p.y + w.y - t * 0.6)), c2 = abs(sin((p.x + p.y) * 0.8 - w.y + t * 0.5) + sin((p.x - p.y) * 0.9 + w.x - t * 0.4));
           float c = pow(clamp(1.0 - min(c1, c2) * 0.7, 0.0, 1.0), 6.0);
-          outgoingLight = outgoingLight * mix(1.0, 0.78, under) + vec3(0.75, 0.97, 1.0) * c * 0.65 * under; } }
+          outgoingLight = outgoingLight * mix(1.0, 0.78, under) + vec3(0.75, 0.97, 1.0) * uDay * c * 0.65 * under; } }
       #include <opaque_fragment>`);
   });
 }
@@ -97,13 +114,14 @@ export function addLights(scene: THREE.Scene, indoor = false) {
   if (Q.shadows) {
     sun.castShadow = true; sun.shadow.mapSize.set(Q.shadowSize, Q.shadowSize);
     const c = sun.shadow.camera; c.left = -17; c.right = 17; c.top = 17; c.bottom = -17; c.near = 1; c.far = 100;
-    sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.035;
+    sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.03; sun.shadow.radius = 2.5;
   }
   scene.add(hemi, sun, sun.target);
   return { hemi, sun };
 }
 /** clouds: soft and bright on every tier */
-export const cloudMat = () => (Q.pbr ? new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, emissive: 0xf4eef6, emissiveIntensity: 0.55 }) : new THREE.MeshMatcapMaterial({ matcap: matcap(), color: 0xffffff }));
+export const cloudMat = () => (Q.pbr ? Object.assign(new THREE.MeshStandardMaterial({ color: 0xe9e4ee, roughness: 1, emissiveIntensity: 0.34 }), { emissive: LIGHT.day.value })   // shared colour: clouds dim with the sky
+  : new THREE.MeshMatcapMaterial({ matcap: matcap(), color: 0xffffff }));
 
 /** wind sway for grass/flowers/foliage: bends vertices by height, per-instance phase */
 export function windy(m: THREE.Material, uTime: { value: number }, amount = 0.12) {
@@ -153,11 +171,16 @@ export class Kit {
   parts: THREE.BufferGeometry[] = [];
   private cur: Strip = 'plaster';
   private m = new THREE.Matrix4(); private q = new THREE.Quaternion(); private e = new THREE.Euler(); private s = new THREE.Vector3(); private p = new THREE.Vector3(); private bb = new THREE.Box3(); private sz = new THREE.Vector3();
-  constructor(public trim = false) {}
+  /** trim: map parts into the trim sheet. lamps: remember where the parts are, so real lights can sit on them */
+  constructor(public trim = false, private lamps = false) {}
+  private marks: [number, number, number, number, number][] = [];
   /** choose the trim-sheet strip for the parts added next */
   strip(s: Strip) { this.cur = s; return this; }
   add(geo: THREE.BufferGeometry, color: number, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy = sx, sz = sx, jitter = 0) {
     const g = tint(geo, color, jitter);
+    if (this.lamps) {                                 // cluster nearby glowing parts into one lamp
+      const m = this.marks.find((q) => Math.hypot(q[0] - x, q[1] - y, q[2] - z) < 1.6); if (m) m[4] = Math.min(2, m[4] + 0.15); else this.marks.push([x, y, z, color, 0.7]);
+    }
     if (this.trim) {                                   // remap uv into the strip, tiled along u by the part's real size
       g.computeBoundingBox(); this.bb.copy(g.boundingBox!).getSize(this.sz);
       const [v0, v1] = stripRange(this.cur), uv = g.attributes.uv as THREE.BufferAttribute, rep = Math.max(1, Math.round(Math.max(this.sz.x * sx, this.sz.z * sz, this.sz.y * sy) / 1.2));
@@ -171,7 +194,7 @@ export class Kit {
   box(w: number, h: number, d: number, c: number, x = 0, y = 0, z = 0, ry = 0) { return this.add(new THREE.BoxGeometry(w, h, d), c, x, y + h / 2, z, 0, ry); }
   cyl(rt: number, rb: number, h: number, c: number, x = 0, y = 0, z = 0, seg = 10) { return this.add(new THREE.CylinderGeometry(rt, rb, h, seg), c, x, y + h / 2, z); }
   ball(r: number, c: number, x = 0, y = 0, z = 0, sx = 1, sy = sx, sz = sx, det = 1) { return this.add(new THREE.IcosahedronGeometry(r, det), c, x, y, z, 0, 0, 0, sx, sy, sz); }
-  build() { const g = mergeGeometries(this.parts, false)!; this.parts.forEach((p) => p.dispose()); this.parts = []; g.computeBoundingSphere(); return quantize(g); }
+  build() { const g = mergeGeometries(this.parts, false)!; this.parts.forEach((p) => p.dispose()); this.parts = []; g.computeBoundingSphere(); if (this.lamps) { g.userData.lamps = this.marks; this.marks = []; } return quantize(g); }
 }
 
 /** mesh quantization: colours as normalized Uint8, normals as normalized Int8 (positions stay float for precision);
@@ -285,32 +308,27 @@ export class Particles {
   }
 }
 
-/** rounded-rect label texture for name plates, signs and room labels */
-export function labelSprite(text: string, color = '#FF3E8A', scale = 1, heart = true) {
-  const [c, g] = canvas(512, 128);
-  g.font = '700 50px "Pixelify Sans", monospace';
-  const label = heart ? `♥ ${text}` : text;
-  const w = Math.min(500, g.measureText(label).width + 48), x0 = Math.round((512 - w) / 2);
-  g.fillStyle = '#1a1018'; g.fillRect(x0 - 6, 22, w + 12, 84);                 // black pixel edge
-  g.fillStyle = 'rgba(52,40,58,0.92)'; g.fillRect(x0, 28, w, 72);
-  g.fillStyle = 'rgba(255,255,255,0.22)'; g.fillRect(x0, 28, w, 6); g.fillRect(x0, 28, 6, 72);   // bevel
-  g.fillStyle = 'rgba(0,0,0,0.4)'; g.fillRect(x0, 94, w, 6); g.fillRect(x0 + w - 6, 28, 6, 72);
-  g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.fillStyle = '#1a1018'; g.fillText(label, 260, 68);
-  g.fillStyle = '#FFF6EC'; g.fillText(label, 256, 64);
-  if (heart) { g.fillStyle = color; g.fillText('♥', 256 - g.measureText(label).width / 2 + 14, 64); }
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestFilter; t.generateMipmaps = false;
-  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true }));
-  s.scale.set(2 * scale, 0.5 * scale, 1); s.renderOrder = 10;
+/** soft rounded label for name plates, signs and room names */
+export function labelSprite(text: string, color = '#c2416f', scale = 1, heart = true) {
+  const [c, g] = canvas(512, 128), F = '"Nunito Variable", Nunito, system-ui, sans-serif';
+  g.font = `800 44px ${F}`;
+  const tw = Math.min(400, g.measureText(text).width), w = tw + (heart ? 92 : 56), x0 = (512 - w) / 2;
+  g.shadowColor = 'rgba(58,35,48,0.28)'; g.shadowBlur = 12; g.shadowOffsetY = 4;
+  g.fillStyle = 'rgba(255,250,252,0.94)'; g.beginPath(); g.roundRect(x0, 28, w, 72, 36); g.fill(); g.shadowColor = 'transparent';
+  if (heart) { g.fillStyle = color; g.beginPath(); const hx = x0 + 38, hy = 66, r = 11; g.moveTo(hx, hy + 14); g.bezierCurveTo(hx - 26, hy - 2, hx - 14, hy - 22, hx, hy - 9); g.bezierCurveTo(hx + 14, hy - 22, hx + 26, hy - 2, hx, hy + 14); g.fill(); void r; }
+  g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillStyle = '#3a2330'; g.fillText(text, x0 + (heart ? 62 : 28), 66, 400);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true, toneMapped: false }));
+  s.scale.set(2.5 * scale, 0.625 * scale, 1); s.renderOrder = 10;
   return s;
 }
 
 /** the world's water: turquoise with drifting caustic shimmer, one cheap shader. strip = a ribbon (streams). */
 export function waterMaterial(uTime: { value: number }, deep = '#2fb8c9', light = '#9ef0ea', strip = false, alpha = 0.9) {
   return new THREE.ShaderMaterial({
-    uniforms: { uTime, cDeep: { value: new THREE.Color(deep) }, cLight: { value: new THREE.Color(light) }, uA: { value: alpha } }, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    uniforms: { uDay: LIGHT.day, uTime, cDeep: { value: new THREE.Color(deep) }, cLight: { value: new THREE.Color(light) }, uA: { value: alpha } }, transparent: true, depthWrite: false, side: THREE.DoubleSide,
     vertexShader: 'varying vec2 vP; varying vec2 vU; void main(){ vU = uv; vec4 w = modelMatrix * vec4(position,1.0); vP = w.xz; gl_Position = projectionMatrix * viewMatrix * w; }',
-    fragmentShader: `uniform float uTime; uniform vec3 cDeep; uniform vec3 cLight; uniform float uA; varying vec2 vP; varying vec2 vU;
+    fragmentShader: `uniform vec3 uDay; uniform float uTime; uniform vec3 cDeep; uniform vec3 cLight; uniform float uA; varying vec2 vP; varying vec2 vU;
       void main(){
         float d = ${strip ? 'abs(vU.y - 0.5) * 2.0' : 'length(vU - 0.5) * 2.0'};
         float s = sin(vP.x * 2.3 + uTime * 1.3) * sin(vP.y * 2.1 - uTime * 1.1) + sin((vP.x + vP.y) * 3.7 + uTime * 2.0) * 0.5;
@@ -318,7 +336,7 @@ export function waterMaterial(uTime: { value: number }, deep = '#2fb8c9', light 
         vec3 c = mix(cLight, cDeep, smoothstep(0.0, 0.9, d) * 0.6 + 0.25 + s2 * 0.08);
         c += smoothstep(0.9, 1.4, s) * 0.32;
         c = mix(c, vec3(1.0), smoothstep(0.84, 1.0, d) * 0.6);
-        gl_FragColor = vec4(c, uA * (1.0 - smoothstep(0.97, 1.0, d) * 0.6));
+        gl_FragColor = vec4(c * uDay, uA * (1.0 - smoothstep(0.97, 1.0, d) * 0.6));
       }`,
   });
 }

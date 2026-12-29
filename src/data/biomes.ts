@@ -36,7 +36,7 @@ export const BIOMES: Record<BiomeId, Biome> = {
   lagoon: {
     id: 'lagoon', name: 'Crystal Dew Lagoon', dir: 'south', cx: -3, cz: 55, r: 21, music: 'lagoon',
     sky: ['#8fe3e8', '#e6f8f4', '#fff6ee'], fog: 0xe4f6f2, fogNear: 40, fogFar: 104,
-    grass: [0xf2dcb0, 0xf6cfc6], edge: 0xe8d3b4, tuft: [0.14, 0.45, 0.72], surface: 'sand', res: ['clay', 'seaGlass', 'pearl', 'driftwood', 'sand'],
+    grass: [0xdcc49a, 0xe2bdae], edge: 0xd4bd98, tuft: [0.14, 0.45, 0.72], surface: 'sand', res: ['clay', 'seaGlass', 'pearl', 'driftwood', 'sand'],
   },
 };
 export const BIOME_IDS = Object.keys(BIOMES) as BiomeId[];

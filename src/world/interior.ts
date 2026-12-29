@@ -171,7 +171,7 @@ export class Interior implements SceneAPI {
     this.sig = this.sigOf(w);
     const at = (gx: number, gz: number, lv: number) => cells.find((c) => c.gx === gx && c.gz === gz && c.lv === lv);
     this.rooms = []; this.halls = [];
-    const kits = [new Kit(true), new Kit(true)], glows = [new Kit(), new Kit()];
+    const kits = [new Kit(true), new Kit(true)], glows = [new Kit(false, true), new Kit(false, true)];
     const front = cells.filter((c) => c.lv === 0 && c.gx === 0).sort((a, b) => b.gz - a.gz)[0] ?? cells[0];
     const sparkle: number[] = [];
     for (const c of cells) {

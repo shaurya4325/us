@@ -1,7 +1,9 @@
 // Harvestable resource nodes for all five biomes: what they look like, what they drop and which tool they need.
 // Each kind renders as 1-3 InstancedMeshes inside its biome's streamed group.
 import * as THREE from 'three';
-import { Kit } from './gfx';
+import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { Kit, rand } from './gfx';
+import { Q } from './quality';
 import type { BiomeId } from '../data/biomes';
 import type { ItemId, ToolId } from '../data/items';
 
@@ -20,11 +22,37 @@ export interface NodeKind {
 }
 
 const trunk = (h: number, r0: number, r1: number) => () => new Kit().cyl(r0, r1, h, 0xffffff).build();
+/** a canopy: a shaded core wrapped in hundreds of little folded leaves (plain round blobs on the low tier) */
 const blob = (spec: [number, number, number, number, number?][], flat = 0.85) => () => {
-  const k = new Kit(); for (const [r, x, y, z, sy] of spec) k.ball(r, 0xffffff, x, y, z, 1, sy ?? flat, 1, 1); return k.build();
+  const k = new Kit();
+  if (Q.tier !== 'low') {
+    const r0 = rand(77), pos: number[] = [], nor: number[] = [], col: number[] = [], n = new THREE.Vector3(), t = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), up = new THREE.Vector3();
+    for (const [r, x, y, z, sy] of spec) {
+      const f = sy ?? flat; k.ball(r * 0.84, 0xb4b4b4, x, y, z, 1, f, 1, 2);
+      const cnt = Math.round((Q.tier === 'high' ? 190 : 100) * Math.min(1.6, Math.max(0.45, r)));
+      for (let i = 0; i < cnt; i++) {
+        const h = 1 - (2 * (i + 0.5)) / cnt, a = i * 2.39996 + r0() * 0.5, q = Math.sqrt(1 - h * h); n.set(Math.cos(a) * q, h, Math.sin(a) * q);
+        const d = r * (0.84 + r0() * 0.22), s = (0.1 + 0.1 * Math.sqrt(r)) * (0.75 + r0() * 0.6); c.set(x + n.x * d, y + n.y * d * f, z + n.z * d);
+        t.set(r0() - 0.5, r0() * 0.4 - 0.65, r0() - 0.5).addScaledVector(n, 0.55).normalize(); b.crossVectors(n, t).normalize(); up.crossVectors(t, b).normalize(); if (up.dot(n) < 0) up.negate();
+        const v = [c.clone().addScaledVector(t, -s * 0.5), c.clone().addScaledVector(b, s * 0.3).addScaledVector(up, s * 0.08), c.clone().addScaledVector(t, s * 0.62), c.clone().addScaledVector(b, -s * 0.3).addScaledVector(up, s * 0.08)], shade = (0.7 + 0.3 * (0.5 + 0.5 * n.y)) * (0.84 + r0() * 0.2);
+        for (const j of [0, 1, 2, 0, 2, 3]) { pos.push(v[j].x, v[j].y, v[j].z); nor.push(n.x, n.y, n.z); const e = Math.min(1, shade * (j === 2 ? 1.06 : 0.95)); col.push(e, e, e); }
+      }
+    }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array((pos.length / 3) * 2), 2)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    k.parts.push(g); return k.build();
+  }
+  for (const [r, x, y, z, sy] of spec) k.ball(r, 0xffffff, x, y, z, 1, sy ?? flat, 1, 1); return k.build();
 };
 const stump = () => new Kit().cyl(0.17, 0.2, 0.22, 0xb98a63).cyl(0.15, 0.15, 0.02, 0xf2d6b0, 0, 0.22).build();
-const rockGeo = (c1: number, c2: number) => () => new Kit().add(new THREE.DodecahedronGeometry(0.55, 0), c1, 0, 0.3, 0, 0, 0, 0, 1.2, 0.8, 1).add(new THREE.DodecahedronGeometry(0.3, 0), c2, 0.5, 0.15, 0.2).build();
+/** a weathered boulder: chipped planes on a rounded stone, smooth normals, scanned rock on top */
+export const boulder = (r: number, seed: number) => {
+  const g0 = new THREE.IcosahedronGeometry(r, 5); g0.deleteAttribute('uv'); g0.deleteAttribute('normal'); const g = mergeVertices(g0, r * 1e-3), p = g.attributes.position, q = rand(seed), v = new THREE.Vector3(), cuts = Array.from({ length: 13 }, () => ({ n: new THREE.Vector3(q() - 0.5, q() - 0.45, q() - 0.5).normalize(), d: r * (0.62 + q() * 0.26) }));
+  const uv = new Float32Array(p.count * 2);
+  for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); for (const c of cuts) { const o = v.dot(c.n) - c.d; if (o > 0) v.addScaledVector(c.n, -o * 0.88); } v.multiplyScalar(1 + Math.sin(v.x * 9 / r + seed) * Math.sin(v.y * 8 / r) * Math.sin(v.z * 7 / r) * 0.02); p.setXYZ(i, v.x, v.y, v.z); uv[i * 2] = (v.x * 0.8 - v.z * 0.6 + v.y * 0.3) * 0.55; uv[i * 2 + 1] = (v.x * 0.55 + v.z * 0.75 + v.y * 0.35) * 0.55; }
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.computeVertexNormals(); return g;
+};
+const rockGeo = (c1: number, c2: number) => () => Q.tier === 'low' ? new Kit().add(new THREE.DodecahedronGeometry(0.55, 0), c1, 0, 0.3, 0, 0, 0, 0, 1.2, 0.8, 1).add(new THREE.DodecahedronGeometry(0.3, 0), c2, 0.5, 0.15, 0.2).build()
+  : new Kit().add(boulder(0.62, 5), c1, 0, 0.26, 0, 0, 0, 0, 1.2, 0.86, 1).add(boulder(0.34, 9), c2, 0.56, 0.12, 0.24).add(boulder(0.16, 14), c2, -0.5, 0.06, 0.42).build();
 const xtal = (a: number, b: number, c: number, base = 0xb7b0c8) => () => new Kit()
   .add(new THREE.OctahedronGeometry(0.32, 0), a, 0, 0.55, 0, 0, 0, 0, 0.7, 1.6, 0.7).add(new THREE.OctahedronGeometry(0.2, 0), b, 0.3, 0.3, 0.1, 0, 0, 0.5, 0.7, 1.4, 0.7)
   .add(new THREE.OctahedronGeometry(0.18, 0), c, -0.25, 0.25, -0.1, 0, 0, -0.4, 0.7, 1.4, 0.7).add(new THREE.DodecahedronGeometry(0.3, 0), base, 0, 0.05, 0, 0, 0, 0, 1.3, 0.4, 1.3).build();
@@ -32,7 +60,7 @@ const xtal = (a: number, b: number, c: number, base = 0xb7b0c8) => () => new Kit
 export const KINDS: Record<NodeKindId, NodeKind> = {
   /* ---- Sunlit Prairie ---- */
   birch: { label: 'Chop', icon: '🪓', tool: 'hatchet', hp: 4, drops: { wood: 2 }, respawn: 90_000, col: 0.3, fx: 'leaf', snd: 'chop', tree: true, scale: [0.85, 1.25],
-    parts: [{ geo: trunk(1.3, 0.11, 0.17), palette: [0xf4f1ea] }, { geo: blob([[0.75, 0, 1.75, 0], [0.55, 0.45, 1.45, 0.2], [0.5, -0.4, 1.5, -0.15]]), wind: 0.05, palette: [0x8fd694, 0x9fe0a0, 0x7fcf8a] }, { geo: stump, stump: true }] },
+    parts: [{ geo: trunk(1.3, 0.11, 0.17), palette: [0xf4f1ea] }, { geo: blob([[0.75, 0, 1.75, 0], [0.55, 0.45, 1.45, 0.2], [0.5, -0.4, 1.5, -0.15]]), wind: 0.05, palette: [0x7dba62, 0x90c46c, 0x68a858] }, { geo: stump, stump: true }] },
   cherry: { label: 'Chop', icon: '🪓', tool: 'hatchet', hp: 4, drops: { wood: 2 }, respawn: 90_000, col: 0.3, fx: 'blossom', snd: 'chop', tree: true, scale: [0.85, 1.25],
     parts: [{ geo: trunk(1.3, 0.11, 0.17), palette: [0x9b6b55] }, { geo: blob([[0.75, 0, 1.75, 0], [0.55, 0.45, 1.45, 0.2], [0.5, -0.4, 1.5, -0.15]]), wind: 0.05, palette: [0xffb7d0, 0xffc4da, 0xffa8c8] }, { geo: stump, stump: true }] },
   planted: { label: 'Chop', icon: '🪓', tool: 'hatchet', hp: 4, drops: { wood: 2 }, respawn: 0, col: 0.25, fx: 'leaf', snd: 'chop', tree: true, scale: [0.9, 0.9],

@@ -73,7 +73,7 @@ export function Studio({ onClose }: { onClose: () => void }) {
   return (
     <div className="sheet-bg" onClick={onClose}>
       <motion.div className="glass sheet col" onClick={(e) => e.stopPropagation()} initial={{ y: 40, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={spring}>
-        <h2>🛠️ Creator Update Studio</h2>
+        <h2>Creator Update Studio</h2>
         {!ok ? (
           <div className="row">
             <input className="field grow" type="password" inputMode="numeric" placeholder="Studio PIN" value={pin} onChange={(e) => setPin(e.target.value)} />
