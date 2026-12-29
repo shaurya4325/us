@@ -45,8 +45,22 @@ node tools/test-ui.mjs out/           # drawers, Creator Studio → update modal
 node tools/test-graphics.mjs out/ low # every biome on one graphics level (low, medium or high)
 node tools/shoot-ui.mjs out/ 800 360  # photographs the in-game screen and measures button sizes and gaps
 node tools/shoot-characters.mjs out/ hug,dance,night high   # photographs poses, scenes and light
+node tools/test-switch.mjs out/       # changes the graphics level mid-game: the world must come back where you stood
+node tools/test-two-ip.mjs out/       # two separate browsers on two addresses: everything that needs both players, live mic included
+node tools/check-sounds.mjs           # every sound file, name and credit
 node tools/test-cutout.mjs            # checks the bundled background-removal model runs with no CDN requests
 ```
+
+## Host for two devices without the internet
+
+`node tools/host-two.mjs` builds a demo copy and prints two links: one for this PC and one for another device on the same Wi-Fi. Each start makes a new key, and the shared world disappears when it stops. The network link shows a "not private" page once (Advanced, then Proceed). It is separate from the real world in Firestore.
+
+## Speed
+
+- Only what the camera sees is drawn: `src/world/cull.ts` packs the visible trees, flowers and clouds to the front of each instanced mesh, and the grass covers only the view.
+- Every tree kind is one mesh drawn many times; far ones are flat pictures taken at start (`captureImpostors`).
+- Characters have a light version (`*-lo.glb`) for play and a detailed one for scenes.
+- `src/world/quality.ts` picks the level. On Auto the engine lowers the resolution first, then the level, then holds a steady 30.
 
 ## Passcode
 
