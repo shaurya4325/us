@@ -507,7 +507,7 @@ function Stars({ close, path }: { close: () => void; path: string }) {
 
 function Movie({ close }: { close: () => void }) {
   const { send, states } = useVelvet();
-  const pics = useMemo(() => [...(import.meta.env.VITE_PHOTOS === '1' ? [...Object.values(MOOD_PHOTOS.arushi).flat(), ...Object.values(MOOD_PHOTOS.shaurya).flat()] : []), states.shaurya.cutout, states.arushi.cutout].filter(Boolean) as string[], []); // eslint-disable-line
+  const pics = useMemo(() => [...Object.values(MOOD_PHOTOS.arushi).flat(), ...Object.values(MOOD_PHOTOS.shaurya).flat(), states.shaurya.cutout, states.arushi.cutout].filter(Boolean) as string[], []); // eslint-disable-line
   const [i, setI] = useState(0);
   useEffect(() => { send('world', 'started a movie night in the mini-cinema 🎬'); const t = setInterval(() => setI((x) => x + 1), 3200); return () => clearInterval(t); }, []); // eslint-disable-line
   return (

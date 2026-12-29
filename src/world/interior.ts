@@ -7,6 +7,7 @@ import { ROOMS, item, type RoomCell, type RoomType } from './catalog';
 import { addDecor } from './decor';
 import type { EngineAPI, Interactable, SceneAPI, WorldDoc } from './types';
 import type { Who } from '../config/people';
+import { MOOD_PHOTOS } from '../config/moodPhotos';
 import type { Surface } from '../data/biomes';
 
 const SP = 12, H = 4.5, LV = 3.4, WALL = 3, DOOR = 1.2;
@@ -104,8 +105,8 @@ const LAYOUT: Record<RoomType, (k: Kit, g: Kit) => Built> = {
       cols: [[2.0, 0.6, 0.7]],
       extras: (gr, ox, oy, oz) => {
         const loader = new THREE.TextureLoader(), base = import.meta.env.BASE_URL;
-        (import.meta.env.VITE_PHOTOS === '1' ? ['photos/arushi/arushi-happy-1', 'photos/shaurya/shaurya-happy-1', 'photos/arushi/arushi-cute-1'] : ['tutorial/explore', 'tutorial/together', 'tutorial/build']).forEach((p, i) => {
-          const t = loader.load(`${base}${p}.webp`); t.colorSpace = THREE.SRGBColorSpace;
+        [MOOD_PHOTOS.arushi.happy?.[0] ?? `${base}tutorial/explore.webp`, MOOD_PHOTOS.shaurya.happy?.[0] ?? `${base}tutorial/together.webp`, MOOD_PHOTOS.arushi.cute?.[0] ?? `${base}tutorial/build.webp`].forEach((p, i) => {
+          const t = loader.load(p); t.colorSpace = THREE.SRGBColorSpace;
           const m = new THREE.Mesh(new THREE.PlaneGeometry(1.15, 1.45), new THREE.MeshBasicMaterial({ map: t }));
           m.position.set(ox + i * 1.9, oy + 1.6, oz - 4.39); gr.add(m);
         });
