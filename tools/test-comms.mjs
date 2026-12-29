@@ -77,8 +77,9 @@ await A.shot(`${OUT}/ptt-held.png`);
 await front(B); const held = await energy(B, 4000);
 check('Push-to-talk: partner hears you while held', held.e > Math.max(idle.e * 100, 1e-6) && held.bytes > 2000, JSON.stringify(held) + ' vs idle ' + JSON.stringify(idle));
 await front(A); await A.eval(`document.querySelector('.comms .cbtn.talk').dispatchEvent(new PointerEvent('pointerup',{bubbles:true, pointerId: 1})); 1`); await sleep(400);
-await front(B); const after = await energy(B);
-check('Push-to-talk: silent again after release', after.e < 0.001, JSON.stringify(after));
+await front(B); await sleep(1500);   // let the receiver's jitter buffer play out the last words
+const after = await energy(B);
+check('Push-to-talk: silent again after release', after.e < 0.001 && after.bytes < 1000, JSON.stringify(after));
 
 /* ---------- walkie-talkie fallback (no direct link) ---------- */
 await front(A);

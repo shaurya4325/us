@@ -7,7 +7,12 @@ import * as THREE from 'three';
 import { HILL, KNOLL, LAGOON, SHRINE, SKY, heightAt, platformH, type BiomeId, type Platform, type Surface } from '../data/biomes';
 import { BLUEPRINT_FROM, LORE, dayKey } from '../data/craftingRegistry';
 import { ROOMS, item, type Cost, type RoomType } from './catalog';
-import { Kit, basic, labelSprite, mat, seeThrough, softDot } from './gfx';
+import { Kit, basic, labelSprite, mat, pbr, seeThrough, softDot } from './gfx';
+import { Q } from './quality';
+import type { Strip } from './textures';
+const STRIP: Record<string, Strip> = { temple: 'bricks', shrine: 'planks', treehouse: 'planks', bells: 'bricks', grotto: 'plaster' };
+const sh = (m: THREE.Mesh) => { m.castShadow = m.receiveShadow = Q.shadows; return m; };
+
 import type { EngineAPI, Interactable, WorldDoc } from './types';
 
 type XZ = [number, number];
@@ -145,7 +150,7 @@ export class Structures {
     SPIRIT.h0 = heightAt(SKY.x, SPIRIT.z - SPIRIT.hl!) + 0.05; SPIRIT.h1 = heightAt(SKY.x, SPIRIT.z + SPIRIT.hl!) + 0.05;
     const ring = new THREE.RingGeometry(0.5, 0.78, 24); ring.rotateX(-Math.PI / 2);
     for (const d of this.defs) {
-      const k = new Kit(), g = new Kit();
+      const k = new Kit(true).strip(STRIP[d.id] ?? 'bricks'), g = new Kit();
       d.build(k, g);
       for (const [x, z] of d.runes ?? []) k.cyl(0.85, 0.9, 0.08, 0xd8d0e4, x, H(x, z) - 0.02, z, 16);
       // the chest: a body in the static mesh, the lid animates
@@ -154,7 +159,7 @@ export class Structures {
       for (const [x, z] of d.lore) { const y = d.itemY ?? H(x, z); k.add(new THREE.DodecahedronGeometry(0.32, 0), 0x9aa0c4, x, y + 0.3, z, 0.3, 0.6, 0, 0.8, 1.2, 0.5); g.ball(0.07, 0x9ad8ff, x, y + 0.55, z + 0.17, 1, 1, 1, 0); }
       if (d.scroll) { const [x, z] = d.scroll, y = d.itemY ?? H(x, z); k.cyl(0.2, 0.26, 0.7, 0xd8d0e4, x, y, z, 8); g.add(new THREE.CylinderGeometry(0.06, 0.06, 0.4, 8), 0xfff6d8, x, y + 0.8, z, 0, 0, Math.PI / 2); }
       const G = this.groups[d.biome];
-      if (k.parts.length) G.add(new THREE.Mesh(k.build(), seeThrough(mat())));
+      if (k.parts.length) G.add(sh(new THREE.Mesh(k.build(), seeThrough(pbr('trim')))));
       if (g.parts.length) G.add(new THREE.Mesh(g.build(), seeThrough(basic(0xffffff, { vertexColors: true }))));
       const lid = new THREE.Mesh(new Kit().box(0.84, 0.18, 0.59, 0xc07a56, 0, 0, -0.29).box(0.86, 0.04, 0.61, 0xffd27a, 0, 0.18, -0.29).build(), mat());
       lid.position.set(cx, cy + 0.45, cz + 0.29); G.add(lid); this.lid.set(d.id, lid);
@@ -169,15 +174,15 @@ export class Structures {
       const lab = labelSprite(d.name, '#B6A6FF', 1.35, false); lab.position.set(d.x, d.y + (d.id === 'treehouse' ? 5.6 : 4.2), d.z); G.add(lab);
     }
     // twin braziers + the Spirit-Bridge
-    const ck = new Kit();
+    const ck = new Kit(true).strip('bricks');
     for (const [x, z] of BRAZIERS) { const y = H(x, z); ck.cyl(0.18, 0.28, 0.9, 0x9a8bc4, x, y, z, 8).cyl(0.45, 0.3, 0.3, 0x7d6fa8, x, y + 0.9, z, 10); }
-    this.groups.cliffs.add(new THREE.Mesh(ck.build(), mat()));
+    this.groups.cliffs.add(sh(new THREE.Mesh(ck.build(), pbr('trim'))));
     for (const [x, z] of BRAZIERS) { const f = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.75, 8), new THREE.MeshBasicMaterial({ color: 0xffb35c, transparent: true, opacity: 0.9 })); f.position.set(x, H(x, z) + 1.55, z); f.visible = false; this.groups.cliffs.add(f); this.flames.push(f); }
     this.spiritMesh = this.planks(SPIRIT, 0xe6dcff, 0.82, true); this.groups.cliffs.add(this.spiritMesh);
     // lagoon: anchor pad, light bridge, wooden bridge, lever
-    const ay = H(ANCHOR[0], ANCHOR[1]), lk = new Kit().cyl(0.9, 0.95, 0.1, 0xf4e1ea, ANCHOR[0], ay - 0.02, ANCHOR[1], 18).cyl(0.12, 0.16, 1.2, 0xe8d6dc, ANCHOR[0], ay, ANCHOR[1] - 1.1);
+    const ay = H(ANCHOR[0], ANCHOR[1]), lk = new Kit(true).cyl(0.9, 0.95, 0.1, 0xf4e1ea, ANCHOR[0], ay - 0.02, ANCHOR[1], 18).cyl(0.12, 0.16, 1.2, 0xe8d6dc, ANCHOR[0], ay, ANCHOR[1] - 1.1);
     const ly = H(LEVER[0], LEVER[1]); lk.box(0.5, 0.35, 0.4, 0x8a5a3c, LEVER[0], ly, LEVER[1]);
-    this.groups.lagoon.add(new THREE.Mesh(lk.build(), mat()));
+    this.groups.lagoon.add(sh(new THREE.Mesh(lk.build(), pbr('trim'))));
     this.anchorGlow = new THREE.Mesh(ring, new THREE.MeshBasicMaterial({ color: 0xfff0b0, transparent: true, opacity: 0.4, depthWrite: false, blending: THREE.AdditiveBlending }));
     this.anchorGlow.scale.setScalar(1.15); this.anchorGlow.position.set(ANCHOR[0], ay + 0.1, ANCHOR[1]); this.groups.lagoon.add(this.anchorGlow);
     this.beamMesh = this.planks(LBRIDGE, 0xfff6c8, 0.55, true); this.woodMesh = this.planks(LBRIDGE, 0xc98f6a, 1, false);
@@ -187,13 +192,14 @@ export class Structures {
   }
   private veilMat() { return new THREE.MeshBasicMaterial({ color: 0xb6d6ff, map: softDot(), transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }); }
   private planks(p: Platform, color: number, opacity: number, glow: boolean) {
-    const k = new Kit(), N = 11;
+    const k = new Kit(!glow).strip('planks'), N = 11;
     for (let i = 0; i < N; i++) {
       const t = (i + 0.5) / N, z = p.z - p.hl! + t * p.hl! * 2, y = p.h0 + (p.h1! - p.h0) * t + Math.sin(t * Math.PI) * (p.arc ?? 0) - 0.06;
       k.box(p.hw! * 2, 0.08, (p.hl! * 2) / N - 0.05, color, p.x, y, z);
       if (!glow && i % 2 === 0) for (const s of [-1, 1]) k.cyl(0.04, 0.04, 0.5, 0x8a5a3c, p.x + s * p.hw!, y, z);
     }
-    const m = new THREE.Mesh(k.build(), glow ? new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity, depthWrite: false, blending: THREE.AdditiveBlending }) : mat());
+    const m = new THREE.Mesh(k.build(), glow ? new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity, depthWrite: false, blending: THREE.AdditiveBlending }) : pbr('trim'));
+    if (!glow) m.castShadow = m.receiveShadow = Q.shadows;
     m.visible = false; return m;
   }
 

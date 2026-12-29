@@ -5,6 +5,7 @@ import { PEOPLE, type Who } from '../config/people';
 import { isOnline, useVelvet, type PersonState } from '../lib/velvet';
 import { buzz, isMuted, setMuted, sfx, musicLevel, setMusicLevel } from '../lib/fx';
 import { MUSIC_CREDIT } from '../audio/BiomeAudioManager';
+import { setTierPref, tierPref, type TierPref } from '../world/quality';
 import { makeCutout } from '../lib/media';
 import { syncMute } from '../world/sound';
 
@@ -160,6 +161,7 @@ export function Settings({ onClose, onLeave }: { onClose: () => void; onLeave: (
   const [busy, setBusy] = useState('');
   const [mute, setMute] = useState(isMuted());
   const [vol, setVol] = useState(musicLevel());
+  const [gfx, setGfx] = useState<TierPref>(tierPref());
   const pick = async (f?: File) => {
     if (!f) return;
     try { setBusy('Starting…'); const c = await makeCutout(f, setBusy); setMe({ cutout: c }); toast('✨ New cutout saved', 'Your partner sees it live'); }
@@ -184,6 +186,15 @@ export function Settings({ onClose, onLeave }: { onClose: () => void; onLeave: (
           <span style={{ width: 34 }}>{Math.round(vol * 100)}%</span>
         </label>
         <div className="small muted">{MUSIC_CREDIT}</div>
+        <div className="col" style={{ gap: 6 }}>
+          <b className="small">Graphics</b>
+          <div className="row wrap" style={{ gap: 6 }}>
+            {(['auto', 'low', 'medium', 'high'] as TierPref[]).map((t) => (
+              <Tap key={t} className={'pill' + (gfx === t ? ' on' : '')} onClick={() => { setTierPref(t); setGfx(t); window.dispatchEvent(new Event('us-gfx')); }}>{t === 'auto' ? 'Auto' : t[0].toUpperCase() + t.slice(1)}</Tap>
+            ))}
+          </div>
+          <span className="small muted">Low: smoothest. Medium: real materials, glow and colour grading. High: + soft shadows, water reflections, light shafts.</span>
+        </div>
         <div className="small muted">Sync: {status === 'live' ? '🟢 live (Firebase)' : status === 'demo' ? '🟡 demo (this device only)' : '🔴 blocked by Firestore rules'}</div>
         <Tap className="btn ghost" onClick={onLeave}>Unpair this phone</Tap>
       </motion.div>

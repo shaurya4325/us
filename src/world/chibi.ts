@@ -1,6 +1,7 @@
 // Tiny chibi characters built from merged primitives (7 draws each) with fully procedural animation.
 import * as THREE from 'three';
-import { Kit, labelSprite, mat } from './gfx';
+import { Kit, labelSprite, mat, pbr } from './gfx';
+import { Q } from './quality';
 import type { Look } from '../config/people';
 import type { ToolId } from './catalog';
 
@@ -29,7 +30,7 @@ export class Chibi {
   private toolMesh: THREE.Mesh | null = null; private tool: string = 'none'; private lastSign = 0;
   /** true for one frame each time a foot touches down (footstep sounds follow the walk cycle) */
   stepTick = false;
-  label: THREE.Sprite; private m = mat(); private t = 0; private swingT = 0;
+  label: THREE.Sprite; private m = pbr('skin'); private t = 0; private swingT = 0;
   anim: Anim = 'idle'; animT = 0; speed = 0; handSide: 'L' | 'R' = 'R';
 
   constructor(look: Look, name: string, color: string) {
@@ -74,6 +75,7 @@ export class Chibi {
     this.cape.add(this.capeMesh); this.cape.position.set(0, 0.72, -0.04);
     this.hips.add(this.armL, this.armR, this.legL, this.legR, this.cape);
     this.root.add(this.hips);
+    this.root.traverse((o: any) => { if (o.isMesh) o.castShadow = Q.shadows; });
     this.label = labelSprite(name, color, 1.0);
     this.label.position.y = 1.85;
     this.root.add(this.label);

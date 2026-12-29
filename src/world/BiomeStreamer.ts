@@ -6,10 +6,13 @@ import {
   BIOMES, BIOME_IDS, FOOTBRIDGES, KNOLL, LAGOON, POND, PLOT, SHRINE, SKY, STREAM, TIDE_POOLS, WATER,
   biomeAt, heightAt, landInfo, sampleTerrain, waterAt, type BiomeId,
 } from '../data/biomes';
-import { Kit, basic, driftField, mat, petalTex, rand, seeThrough, softDot, waterMaterial, windy } from './gfx';
+import { Kit, LIGHT, basic, cloudMat, driftField, inject, mat, pbr, petalTex, rand, seeThrough, softDot, waterMaterial, windy } from './gfx';
+import { Q } from './quality';
+import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
+import { maps } from './textures';
 
 const X0 = -84, Z0 = -98, CH = 28, NX = 6, NZ = 7, SEG = 35;
-type ChunkData = { pos: Float32Array; nor: Float32Array; col: Float32Array; idx: Uint32Array };
+type ChunkData = { pos: Int16Array; nor: Int8Array; col: Uint8Array; uv: Uint16Array; idx: Uint32Array; hc: number; hs: number };
 const CHUNKS = new Map<string, ChunkData | null>();           // CPU-side cache: rebuilding after the house is instant
 const SCATTER = new Map<string, Float32Array>();
 
@@ -32,7 +35,7 @@ function terrainColor(x: number, z: number, h: number, L: number, w: Record<Biom
 }
 
 function buildChunk(ix: number, iz: number): ChunkData | null {
-  const key = `${ix},${iz}`;
+  const key = `${ix},${iz},${Q.pbr ? 1 : 0}`;
   if (CHUNKS.has(key)) return CHUNKS.get(key)!;
   const x0 = X0 + ix * CH, z0 = Z0 + iz * CH, step = CH / SEG, G = SEG + 3;
   // skip chunks that are pure sky
@@ -41,15 +44,28 @@ function buildChunk(ix: number, iz: number): ChunkData | null {
   if (!any) { CHUNKS.set(key, null); return null; }
   const hs = new Float32Array(G * G);
   for (let j = 0; j < G; j++) for (let i = 0; i < G; i++) hs[j * G + i] = heightAt(x0 + (i - 1) * step, z0 + (j - 1) * step);
-  const V = (SEG + 1) ** 2, pos = new Float32Array(V * 3), nor = new Float32Array(V * 3), col = new Float32Array(V * 3), c = new THREE.Color(), nv = new THREE.Vector3();
+  // mesh quantization: positions as Int16 in chunk space (the mesh's position/scale restore world units), normals Int8,
+  // colours Uint8, uv Uint16; light baking: valley ambient occlusion always, plus the sun on the low tier (no lights there)
+  let lo = 1e9, hi = -1e9; for (const h of hs) { lo = Math.min(lo, h); hi = Math.max(hi, h); }
+  const hc = (lo + hi) / 2, hsz = Math.max(0.5, (hi - lo) / 2), half = CH / 2, sun = LIGHT.sunDir.value;
+  const V = (SEG + 1) ** 2, pos = new Int16Array(V * 3), nor = new Int8Array(V * 3), col = new Uint8Array(V * 3), uv = new Uint16Array(V * 2), c = new THREE.Color(), nv = new THREE.Vector3();
+  const q16 = (v: number) => Math.round(Math.max(-1, Math.min(1, v)) * 32767);
   for (let j = 0; j <= SEG; j++) for (let i = 0; i <= SEG; i++) {
     const v = j * (SEG + 1) + i, x = x0 + i * step, z = z0 + j * step, gi = (j + 1) * G + (i + 1), h = hs[gi];
-    pos[v * 3] = x; pos[v * 3 + 1] = h; pos[v * 3 + 2] = z;
+    pos[v * 3] = q16((x - x0 - half) / half); pos[v * 3 + 1] = q16((h - hc) / hsz); pos[v * 3 + 2] = q16((z - z0 - half) / half);
     nv.set(hs[gi - 1] - hs[gi + 1], 2 * step, hs[gi - G] - hs[gi + G]).normalize();      // shared normals: no seams between chunks
-    nor[v * 3] = nv.x; nor[v * 3 + 1] = nv.y; nor[v * 3 + 2] = nv.z;
+    const lambert = Math.max(0, nv.dot(sun));
+    const nl = new THREE.Vector3(nv.x * half, nv.y * hsz, nv.z * half).normalize();    // pre-scaled so the mesh scale restores it
+    nor[v * 3] = Math.round(nl.x * 127); nor[v * 3 + 1] = Math.round(nl.y * 127); nor[v * 3 + 2] = Math.round(nl.z * 127);
     const s = sampleTerrain(x, z);
     terrainColor(x, z, h, s.L, s.w, s.sum, c);
-    col[v * 3] = c.r; col[v * 3 + 1] = c.g; col[v * 3 + 2] = c.b;
+    // baked AO: how far this point sits below its neighbourhood (sampled on the height grid)
+    let around = 0, nn = 0;
+    for (const [di, dj] of [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [1, 1], [-1, 1], [1, -1]]) { const ii = i + 1 + di, jj = j + 1 + dj; if (ii >= 0 && jj >= 0 && ii < G && jj < G) { around += hs[jj * G + ii]; nn++; } }
+    const ao = THREE.MathUtils.clamp(1 - (around / nn - h) * 1.6, 0.72, 1);
+    c.multiplyScalar(Q.pbr ? ao : ao * (0.82 + lambert * 0.3));
+    col[v * 3] = Math.round(Math.min(1, c.r) * 255); col[v * 3 + 1] = Math.round(Math.min(1, c.g) * 255); col[v * 3 + 2] = Math.round(Math.min(1, c.b) * 255);
+    uv[v * 2] = Math.round((i / SEG) * 65535); uv[v * 2 + 1] = Math.round((j / SEG) * 65535);
   }
   const idx = new Uint32Array(SEG * SEG * 6);
   let k = 0;
@@ -57,7 +73,7 @@ function buildChunk(ix: number, iz: number): ChunkData | null {
     const a = j * (SEG + 1) + i, b = a + 1, d = a + SEG + 1, e = d + 1;
     idx[k++] = a; idx[k++] = d; idx[k++] = b; idx[k++] = b; idx[k++] = d; idx[k++] = e;
   }
-  const data = { pos, nor, col, idx };
+  const data = { pos, nor, col, uv, idx, hc, hs: hsz };
   CHUNKS.set(key, data);
   return data;
 }
@@ -81,6 +97,62 @@ function scatter(key: string, biome: BiomeId, n: number, seed: number, ok: (x: n
   const a = new Float32Array(out); SCATTER.set(key, a); return a;
 }
 
+/** the water shader again, now mixing in the mirrored world (rippled), more of it at grazing angles */
+function mirrorShader(uTime: { value: number }, deep: string, light: string, alpha: number) {
+  return {
+    name: 'WaterMirror',
+    uniforms: { color: { value: null }, tDiffuse: { value: null }, textureMatrix: { value: null }, uTime, cDeep: { value: new THREE.Color(deep) }, cLight: { value: new THREE.Color(light) }, uA: { value: alpha } },
+    vertexShader: `uniform mat4 textureMatrix; varying vec4 vR; varying vec2 vP; varying vec2 vU; varying vec3 vW;
+      void main(){ vU = uv; vR = textureMatrix * vec4(position, 1.0); vec4 w = modelMatrix * vec4(position, 1.0); vP = w.xz; vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
+    fragmentShader: `uniform sampler2D tDiffuse; uniform float uTime; uniform vec3 cDeep; uniform vec3 cLight; uniform float uA; varying vec4 vR; varying vec2 vP; varying vec2 vU; varying vec3 vW;
+      void main(){
+        float d = length(vU - 0.5) * 2.0;
+        float s = sin(vP.x * 2.3 + uTime * 1.3) * sin(vP.y * 2.1 - uTime * 1.1) + sin((vP.x + vP.y) * 3.7 + uTime * 2.0) * 0.5;
+        vec3 c = mix(cLight, cDeep, smoothstep(0.0, 0.9, d) * 0.6 + 0.25);
+        c += smoothstep(0.9, 1.4, s) * 0.32;
+        vec4 r = vR; r.xy += vec2(sin(vP.y * 3.1 + uTime * 1.6), cos(vP.x * 2.7 - uTime * 1.3)) * 0.018 * r.w;
+        vec3 refl = texture2DProj(tDiffuse, r).rgb;
+        float fres = 0.12 + 0.25 * pow(1.0 - clamp(normalize(cameraPosition - vW).y, 0.0, 1.0), 2.0);
+        c = mix(c, refl * mix(vec3(1.0), cDeep * 1.6, 0.45), fres);
+        c = mix(c, vec3(1.0), smoothstep(0.84, 1.0, d) * 0.6);
+        gl_FragColor = vec4(c, uA * (1.0 - smoothstep(0.97, 1.0, d) * 0.6));
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  };
+}
+
+/* ---------- the grass field: height + density + biome for the whole world, baked once per session ---------- */
+const GRID = 72, SP = 0.55, FX0 = -84, FZ0 = -98, FW = 168, FH = 182, FRES = 0.5;
+let FIELD: THREE.DataTexture | null = null, FD: Uint8Array | null = null, FW_ = 0, FH_ = 0;
+/** cheap height lookup from the baked field (one array read): used for occlusion rays, where exactness doesn't matter */
+export function fastHeight(x: number, z: number) {
+  if (!FD) grassField();
+  const i = Math.floor((x - FX0) / FRES), j = Math.floor((z - FZ0) / FRES);
+  if (i < 0 || j < 0 || i >= FW_ || j >= FH_) return -8;
+  const o = (j * FW_ + i) * 4; return ((FD![o] << 8) | FD![o + 1]) / 65535 * 20 - 8;
+}
+function grassField() {
+  if (FIELD) return FIELD;
+  const W = Math.round(FW / FRES), Hh = Math.round(FH / FRES), d = new Uint8Array(W * Hh * 4);
+  const dens: Record<BiomeId, number> = { prairie: 0.62, sakura: 0.48, azure: 0.48, cliffs: 0.42, lagoon: 0.16 };
+  for (let j = 0; j < Hh; j++) for (let i = 0; i < W; i++) {
+    const x = FX0 + (i + 0.5) * FRES, z = FZ0 + (j + 0.5) * FRES, o = (j * W + i) * 4;
+    const t = sampleTerrain(x, z);
+    let best: BiomeId = 'prairie', bw = -1; for (const id of BIOME_IDS) if (t.w[id] > bw) { bw = t.w[id]; best = id; }
+    let k = t.L < 0.8 ? 0 : dens[best];
+    const wl = waterAt(x, z); if (wl !== null && t.h < wl + 0.1) k = 0;
+    if (best === 'prairie' && Math.hypot(x - POND.x, z - POND.z) < POND.r + 0.5) k = 0;
+    if (best === 'sakura' && (Math.abs(z - STREAM.z(x)) < 2.6 || Math.hypot(x - SHRINE.x, z - SHRINE.z) < SHRINE.r + 1)) k = 0;
+    if (best === 'lagoon' && (t.h < 0.3 || Math.hypot(x - LAGOON.x, z - LAGOON.z) < LAGOON.r + 2.5)) k = 0;
+    const hq = Math.round(THREE.MathUtils.clamp((t.h + 8) / 20, 0, 1) * 65535);
+    d[o] = hq >> 8; d[o + 1] = hq & 255; d[o + 2] = Math.round(k * 255); d[o + 3] = BIOME_IDS.indexOf(best) * 50;
+  }
+  FW_ = W; FH_ = Hh; FD = d;
+  FIELD = new THREE.DataTexture(d, W, Hh, THREE.RGBAFormat); FIELD.magFilter = FIELD.minFilter = THREE.NearestFilter; FIELD.needsUpdate = true;
+  return FIELD;
+}
+
 interface Bob { mesh: THREE.InstancedMesh; base: { x: number; y: number; z: number; s: number; p: number }[] }
 
 export class BiomeStreamer {
@@ -91,15 +163,19 @@ export class BiomeStreamer {
   private m4 = new THREE.Matrix4(); private q = new THREE.Quaternion(); private v = new THREE.Vector3(); private s3 = new THREE.Vector3(); private e = new THREE.Euler();
 
   constructor(private scene: THREE.Scene, private uTime: { value: number }) {
-    const ground = mat();
+    const ground = pbr('ground');
+    if (Q.maps) { const M = maps('ground')!; for (const t of [M.detail, M.normal, M.orm]) t.repeat.set(CH / 4, CH / 4); }
     for (let iz = 0; iz < NZ; iz++) for (let ix = 0; ix < NX; ix++) {
       const d = buildChunk(ix, iz); if (!d) continue;
       const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.BufferAttribute(d.pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(d.nor, 3)); g.setAttribute('color', new THREE.BufferAttribute(d.col, 3));
+      g.setAttribute('position', new THREE.BufferAttribute(d.pos, 3, true)); g.setAttribute('normal', new THREE.BufferAttribute(d.nor, 3, true));
+      g.setAttribute('color', new THREE.BufferAttribute(d.col, 3, true)); g.setAttribute('uv', new THREE.BufferAttribute(d.uv, 2, true));
       g.setIndex(new THREE.BufferAttribute(d.idx, 1)); g.computeBoundingSphere();
       const m = new THREE.Mesh(g, ground); m.userData.c = [X0 + (ix + 0.5) * CH, Z0 + (iz + 0.5) * CH];
+      m.position.set(X0 + (ix + 0.5) * CH, d.hc, Z0 + (iz + 0.5) * CH); m.scale.set(CH / 2, d.hs, CH / 2); m.receiveShadow = Q.shadows;
       this.chunks.push(m); scene.add(m);
     }
+    this.buildGrass(scene);
     for (const id of BIOME_IDS) { const g = new THREE.Group(); g.name = id; this.groups[id] = g; scene.add(g); }
     this.dressPrairie(); this.dressSakura(); this.dressAzure(); this.dressCliffs(); this.dressLagoon();
     for (const id of BIOME_IDS) this.buildClouds(id);
@@ -117,17 +193,41 @@ export class BiomeStreamer {
   }
 
   /* ---------- shared dressing helpers ---------- */
-  private grass(id: BiomeId, n: number, seed: number, ok?: (x: number, z: number, h: number) => boolean) {
+  /* ---------- procedural GPU instancing: one draw of grass that follows the camera ----------
+     A baked field texture holds height (16 bit), grass density and biome for the whole world; the vertex shader
+     places every tuft from gl_InstanceID + a hash, so there are no per-blade matrices and no CPU work per frame. */
+  private grassMesh: THREE.Mesh | null = null; private grassC = { value: new THREE.Vector2() };
+  private buildGrass(scene: THREE.Scene) {
     const tuft = new Kit();
     for (let k = 0; k < 3; k++) tuft.add(new THREE.ConeGeometry(0.045, 0.34, 3), 0xffffff, Math.cos(k * 2.1) * 0.05, 0.17, Math.sin(k * 2.1) * 0.05, 0.15 * Math.cos(k * 2.1), 0, 0.15 * Math.sin(k * 2.1));
-    const pts = scatter(`grass:${id}`, id, n, seed, ok), cnt = pts.length / 3, [hh, ss, ll] = BIOMES[id].tuft;
-    const mesh = new THREE.InstancedMesh(tuft.build(), windy(mat(), this.uTime, 0.35), Math.max(1, cnt)), r = rand(seed + 1), c = new THREE.Color();
-    for (let i = 0; i < cnt; i++) {
-      const s = 0.7 + r() * 0.8;
-      this.m4.compose(this.v.set(pts[i * 3], pts[i * 3 + 1], pts[i * 3 + 2]), this.q.setFromEuler(this.e.set(0, r() * 6, 0)), this.s3.set(s, s, s));
-      mesh.setMatrixAt(i, this.m4); mesh.setColorAt(i, c.setHSL(hh + (r() - 0.5) * 0.06, ss, ll + r() * 0.14));
-    }
-    mesh.count = cnt; this.groups[id].add(mesh);
+    const geo = new THREE.InstancedBufferGeometry().copy(tuft.build() as any) as THREE.InstancedBufferGeometry;
+    geo.instanceCount = GRID * GRID;
+    const F = grassField(), A: THREE.Vector3[] = [], Bc: THREE.Vector3[] = [], c = new THREE.Color();
+    for (const id of BIOME_IDS) { const [h, sat, l] = BIOMES[id].tuft; c.setHSL(h, sat, l); A.push(new THREE.Vector3(c.r, c.g, c.b)); c.setHSL(h + 0.03, sat, l + 0.14); Bc.push(new THREE.Vector3(c.r, c.g, c.b)); }
+    const m = inject(pbr('foliage', { roughness: 0.9 }), 'gpugrass', (sh) => {
+      Object.assign(sh.uniforms, { uField: { value: F }, uRect: { value: new THREE.Vector4(FX0, FZ0, FW, FH) }, uCenter: this.grassC, uGA: { value: A }, uGB: { value: Bc }, uGT: this.uTime });
+      sh.vertexShader = `uniform sampler2D uField; uniform vec4 uRect; uniform vec2 uCenter; uniform vec3 uGA[5]; uniform vec3 uGB[5]; uniform float uGT;
+        float gh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        vec2 gCell; vec4 gF;
+` + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+        { float gx = float(gl_InstanceID % ${GRID}), gz = float(gl_InstanceID / ${GRID});
+          gCell = floor(uCenter / ${SP.toFixed(2)}) + vec2(gx, gz) - ${(GRID / 2).toFixed(1)};
+          vec2 wp = (gCell + vec2(gh(gCell), gh(gCell + 17.3))) * ${SP.toFixed(2)};
+          vec2 fuv = (wp - uRect.xy) / uRect.zw;
+          gF = texture2D(uField, fuv);
+          float hgt = (gF.r * 65280.0 + gF.g * 255.0) / 65535.0 * 20.0 - 8.0;
+          float inside = step(0.0, fuv.x) * step(fuv.x, 1.0) * step(0.0, fuv.y) * step(fuv.y, 1.0);
+          float sc = (0.7 + gh(gCell + 9.1) * 0.8) * step(gh(gCell + 5.1), gF.b) * inside;
+          float a = gh(gCell + 3.7) * 6.2831, ca = cos(a), sa = sin(a);
+          vec3 p = vec3(ca * transformed.x - sa * transformed.z, transformed.y, sa * transformed.x + ca * transformed.z) * sc;
+          float sw = sin(uGT * 1.7 + wp.x * 0.6 + wp.y * 0.45) * 0.35 * max(position.y, 0.0) * sc;
+          transformed = p + vec3(wp.x + sw, hgt, wp.y + sw * 0.6); }`).replace('#include <color_vertex>', `#include <color_vertex>
+        { int bi = int(gF.a * 255.0 / 50.0 + 0.5); vec3 ga = uGA[0], gb = uGB[0];
+          for (int k = 1; k < 5; k++) if (k == bi) { ga = uGA[k]; gb = uGB[k]; }
+          vColor.rgb = mix(ga, gb, gh(gCell + 2.3)); }`);
+    });
+    const mesh = new THREE.Mesh(geo, m); mesh.frustumCulled = false; mesh.renderOrder = 0;
+    scene.add(mesh); this.grassMesh = mesh;
   }
   private flowers(id: BiomeId, n: number, seed: number, cols: number[], ok?: (x: number, z: number, h: number) => boolean, glow = 0.22) {
     const fl = new Kit().cyl(0.012, 0.012, 0.22, 0x5aa86a).ball(0.06, 0xffffff, 0, 0.24, 0, 1, 0.7, 1, 0).build();
@@ -147,14 +247,24 @@ export class BiomeStreamer {
       this.groups[id].add(new THREE.Points(gg, new THREE.PointsMaterial({ size: 0.5, map: softDot(), vertexColors: true, transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending })));
     }
   }
-  private water(id: BiomeId, geo: THREE.BufferGeometry, y: number, x: number, z: number, deep?: string, light?: string, strip = false, alpha = 0.9) {
+  /** water: the caustic shader everywhere; on high, flat water also gets a planar-reflection twin (only the nearest
+   *  one renders its mirror, at half resolution, so reflections cost one extra scene pass at most) */
+  private mirrors: { mirror: Reflector; plain: THREE.Mesh; x: number; z: number; id: BiomeId }[] = [];
+  water(id: BiomeId, geo: THREE.BufferGeometry, y: number, x: number, z: number, deep?: string, light?: string, strip = false, alpha = 0.9) {
     const w = new THREE.Mesh(geo, waterMaterial(this.uTime, deep, light, strip, alpha));
     if (!strip) w.rotation.x = -Math.PI / 2;
     w.position.set(x, y, z); w.renderOrder = 2; this.groups[id].add(w);
+    if (Q.reflections && !strip) {
+      const px = Math.round(innerWidth * Math.min(devicePixelRatio, 1.5) * Q.reflectScale), py = Math.round(innerHeight * Math.min(devicePixelRatio, 1.5) * Q.reflectScale);
+      const mirror = new Reflector(geo, { textureWidth: px, textureHeight: py, clipBias: 0.01, shader: mirrorShader(this.uTime, deep ?? '#2fb8c9', light ?? '#9ef0ea', alpha) });
+      const m = mirror.material as THREE.ShaderMaterial; m.transparent = true; m.depthWrite = false;
+      mirror.rotation.x = -Math.PI / 2; mirror.position.set(x, y + 0.002, z); mirror.renderOrder = 2; mirror.visible = false;
+      this.groups[id].add(mirror); this.mirrors.push({ mirror, plain: w, x, z, id });
+    }
     return w;
   }
   private statics(id: BiomeId, k: Kit, g?: Kit) {
-    if (k.parts.length) this.groups[id].add(new THREE.Mesh(k.build(), seeThrough(mat())));
+    if (k.parts.length) { const m = new THREE.Mesh(k.build(), seeThrough(pbr('trim'))); m.castShadow = m.receiveShadow = Q.shadows; this.groups[id].add(m); }
     if (g?.parts.length) this.groups[id].add(new THREE.Mesh(g.build(), basic(0xffffff, { vertexColors: true })));
   }
   private koiIn(id: BiomeId, n: number, path: (t: number, i: number) => [number, number, number, number]) {
@@ -167,7 +277,6 @@ export class BiomeStreamer {
   /* ---------- the five biomes ---------- */
   private dressPrairie() {
     const clear = (x: number, z: number) => Math.hypot(x - POND.x, z - POND.z) > POND.r + 0.5;
-    this.grass('prairie', 3300, 7, clear);
     this.flowers('prairie', 950, 9, [0xfff07a, 0xff9ec4, 0xffffff, 0xffc94a, 0xff6fa8], (x, z) => clear(x, z) && Math.hypot(x - PLOT.x, z - PLOT.z) > 5);
     this.groups.prairie.add(driftField(70, this.uTime, { x: 0, z: 0, r: 24, y0: 0.4, y1: 3.2, colors: [0xffffff, 0xfff6d8], size: 0.16, speed: 0.6, mode: 1 }));   // dandelion fluff
     // soft sun shafts (Sky-like), additive and static
@@ -180,7 +289,6 @@ export class BiomeStreamer {
   private dressSakura() {
     const B = BIOMES.sakura, r = rand(51);
     const dry = (x: number, z: number) => Math.abs(z - STREAM.z(x)) > 2.6 && Math.hypot(x - SHRINE.x, z - SHRINE.z) > SHRINE.r + 1;
-    this.grass('sakura', 1900, 13, dry);
     this.flowers('sakura', 650, 17, [0xffc8dc, 0xffffff, 0xff9ec4, 0xffe0ec], dry, 0.3);
     this.groups.sakura.add(driftField(460, this.uTime, { x: B.cx, z: B.cz, r: B.r + 3, y0: 0, y1: 7.5, colors: [0xffc0d6, 0xffd8e6, 0xffa8c8, 0xfff0f5], size: 0.32, speed: 1, wind: 0.55, mode: 0, tex: petalTex(), spin: true }));
     // the koi stream (a ribbon of water following the stream curve)
@@ -200,7 +308,7 @@ export class BiomeStreamer {
       return [x, -0.28, z, Math.atan2(0.2, STREAM.z(x + 0.2) - STREAM.z(x))];
     });
     // static dressing: rosy moss boulders, stone lanterns (toro), stream rim stones, the two lantern footbridges
-    const k = new Kit(), g = new Kit();
+    const k = new Kit(true), g = new Kit();
     for (let i = 0; i < 14; i++) {
       const x = B.cx + (r() - 0.5) * 34, z = B.cz + (r() - 0.5) * 34;
       if (!dry(x, z) || landInfo(x, z).L < 2 || biomeAt(x, z)[0] !== 'sakura') continue;
@@ -213,7 +321,7 @@ export class BiomeStreamer {
     }
     const toro = (x: number, z: number) => {
       const y = heightAt(x, z);
-      k.box(0.5, 0.12, 0.5, 0xcfc6d6, x, y, z).cyl(0.09, 0.12, 0.7, 0xcfc6d6, x, y + 0.12, z).box(0.42, 0.34, 0.42, 0xcfc6d6, x, y + 0.82, z)
+      k.strip('bricks').box(0.5, 0.12, 0.5, 0xcfc6d6, x, y, z).cyl(0.09, 0.12, 0.7, 0xcfc6d6, x, y + 0.12, z).box(0.42, 0.34, 0.42, 0xcfc6d6, x, y + 0.82, z)
         .add(new THREE.ConeGeometry(0.42, 0.3, 4), 0xbfb6c8, x, y + 1.3, z, 0, Math.PI / 4).ball(0.07, 0xcfc6d6, x, y + 1.5, z);
       g.box(0.3, 0.22, 0.44, 0xffd9a0, x, y + 0.88, z);
     };
@@ -222,7 +330,7 @@ export class BiomeStreamer {
       const N2 = 9;
       for (let i = 0; i < N2; i++) {
         const t = (i + 0.5) / N2, z = fb.z - fb.hl! + t * fb.hl! * 2, y = fb.h0 + Math.sin(t * Math.PI) * fb.arc! - 0.08;
-        k.box(fb.hw! * 2 + 0.1, 0.08, (fb.hl! * 2) / N2 - 0.04, 0xc98f6a, fb.x, y, z);
+        k.strip('planks').box(fb.hw! * 2 + 0.1, 0.08, (fb.hl! * 2) / N2 - 0.04, 0xc98f6a, fb.x, y, z);
       }
       for (const sx of [-1, 1]) {
         for (let i = 0; i <= 4; i++) { const t = i / 4, z = fb.z - fb.hl! + t * fb.hl! * 2, y = fb.h0 + Math.sin(t * Math.PI) * fb.arc!; k.cyl(0.035, 0.035, 0.55, 0xb06a4a, fb.x + sx * (fb.hw! + 0.02), y, z); }
@@ -235,7 +343,6 @@ export class BiomeStreamer {
 
   private dressAzure() {
     const B = BIOMES.azure, r = rand(61);
-    this.grass('azure', 1900, 23);
     this.flowers('azure', 300, 29, [0x9ad8ff, 0xb6a6ff, 0x7fe8ff, 0xffffff], undefined, 0.6);
     // glowing mushroom clusters (decor) + fireflies + low blue mist
     const ms = new Kit().cyl(0.025, 0.035, 0.16, 0xe8f0ff).ball(0.09, 0xffffff, 0, 0.17, 0, 1, 0.55, 1).build();
@@ -250,11 +357,11 @@ export class BiomeStreamer {
     this.groups.azure.add(driftField(260, this.uTime, { x: B.cx, z: B.cz, r: B.r + 1, y0: 0.4, y1: 3.6, colors: [0xbfffff, 0xfff0a0, 0x9ad8ff], size: 0.2, speed: 0.7, mode: 2, additive: true }));
     this.groups.azure.add(driftField(34, this.uTime, { x: B.cx, z: B.cz, r: B.r, y0: 0.2, y1: 1.0, colors: [0xdfefff, 0xcfe0ff], size: 6, speed: 0.15, mode: 1, opacity: 0.28 }));
     // ancient stone stairways up the knoll + mossy standing stones
-    const k = new Kit(), g = new Kit();
+    const k = new Kit(true), g = new Kit();
     for (const a of [0.4, 2.5, 4.3]) {
       for (let s = 0; s < 9; s++) {
         const d = 9.2 - s * 0.85, x = KNOLL.x + Math.cos(a) * d, z = KNOLL.z + Math.sin(a) * d, y = heightAt(x, z);
-        k.add(new THREE.BoxGeometry(1.5, 0.16, 0.7), 0x9aa0c4, x, y + 0.02, z, 0, -a + Math.PI / 2, 0);
+        k.strip('bricks').add(new THREE.BoxGeometry(1.5, 0.16, 0.7), 0x9aa0c4, x, y + 0.02, z, 0, -a + Math.PI / 2, 0);
       }
     }
     for (let i = 0; i < 10; i++) {
@@ -269,10 +376,9 @@ export class BiomeStreamer {
 
   private dressCliffs() {
     const B = BIOMES.cliffs, r = rand(71);
-    this.grass('cliffs', 1500, 37);
     this.flowers('cliffs', 520, 41, [0xd9c6ff, 0xfff0a0, 0xffffff, 0xf3c6ff], undefined, 0.3);
     this.groups.cliffs.add(driftField(220, this.uTime, { x: B.cx, z: B.cz - 6, r: B.r + 8, y0: 5, y1: 10, colors: [0xfff0a0, 0xe6dcff, 0xffffff], size: 0.22, speed: 0.5, mode: 2, additive: true }));
-    const k = new Kit(), g = new Kit();
+    const k = new Kit(true), g = new Kit();
     // rainbow mist bridges: soft arcs of six colours over the clifftops
     const bows = new Kit();
     for (const [x, z, a, R] of [[B.cx - 8, B.cz + 2, 0.7, 6], [B.cx + 9, B.cz - 9, 2.2, 5]]) {
@@ -299,7 +405,6 @@ export class BiomeStreamer {
   private dressLagoon() {
     const B = BIOMES.lagoon, r = rand(81);
     const beach = (x: number, z: number, h: number) => h > 0.15;
-    this.grass('lagoon', 600, 43, (x, z, h) => h > 0.3 && Math.hypot(x - LAGOON.x, z - LAGOON.z) > LAGOON.r + 2.5);
     this.flowers('lagoon', 280, 47, [0xffb3c6, 0xffffff, 0xffd6e0], (x, z, h) => h > 0.25 && Math.hypot(x - LAGOON.x, z - LAGOON.z) > LAGOON.r + 2, 0.15);
     this.water('lagoon', new THREE.CircleGeometry(LAGOON.r + 0.7, 56), WATER.lagoon, LAGOON.x, LAGOON.z, '#16b3c2', '#a6f5ec', false, 0.86);
     for (const [x, z] of TIDE_POOLS) this.water('lagoon', new THREE.CircleGeometry(1.5, 18), -0.18, x, z, '#43c6cf', '#c8faf2');
@@ -313,7 +418,7 @@ export class BiomeStreamer {
       sm.setMatrixAt(i, this.m4); sm.setColorAt(i, c.set([0xffd6e0, 0xfff1e0, 0xffb3a0, 0xe8d6ff][i % 4]));
     }
     sm.count = sc; this.groups.lagoon.add(sm);
-    const k = new Kit();
+    const k = new Kit(true);
     for (let i = 0; i < 16; i++) {
       const a = r() * 6.28, d = LAGOON.r + 0.5 + r() * 3, x = LAGOON.x + Math.cos(a) * d, z = LAGOON.z + Math.sin(a) * d, s = 0.25 + r() * 0.35;
       k.add(new THREE.DodecahedronGeometry(s, 1), [0xd8d2de, 0xe8d6dc, 0xc9d6dc][i % 3], x, heightAt(x, z) + s * 0.3, z, r(), r(), 0, 1.3, 0.6, 1);
@@ -346,12 +451,18 @@ export class BiomeStreamer {
       base.push({ x, y: (id === 'cliffs' ? 1.5 : -2.6) + r() * 2.2, z, s: 1.6 + r() * 2.6, p: r() * 6 });
     }
     if (id === 'cliffs') for (let i = 0; i < 22; i++) { const a = (i / 22) * 6.28; base.push({ x: SKY.x + Math.cos(a) * (SKY.r + 2 + r() * 3), y: 1 + r() * 2.5, z: SKY.z + Math.sin(a) * (SKY.r + 2 + r() * 3), s: 1.5 + r() * 2, p: r() * 6 }); }
-    const mesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 2), new THREE.MeshMatcapMaterial({ matcap: mat().matcap!, color: 0xffffff }), Math.max(1, base.length));
+    const mesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 2), cloudMat(), Math.max(1, base.length));
     mesh.frustumCulled = false; this.groups[id].add(mesh); this.clouds.push({ mesh, base });
   }
 
   /** stream: show the biome you stand in + neighbours within reach; animate only what is visible */
   update(px: number, pz: number, t: number) {
+    this.grassC.value.set(px, pz);
+    if (this.mirrors.length) {                     // only the nearest visible water mirrors the world
+      let best = -1, bd = 26;
+      this.mirrors.forEach((m, i) => { const d = Math.hypot(px - m.x, pz - m.z); if (this.groups[m.id].visible && d < bd) { bd = d; best = i; } });
+      this.mirrors.forEach((m, i) => { m.mirror.visible = i === best; m.plain.visible = i !== best; });
+    }
     for (const id of BIOME_IDS) {
       const B = BIOMES[id], d = Math.hypot(px - B.cx, pz - B.cz) - (id === 'prairie' ? 27 : B.r + (id === 'cliffs' ? 12 : 0));
       this.groups[id].visible = d < 26;

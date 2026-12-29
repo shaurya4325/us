@@ -1,7 +1,8 @@
 // InteriorHouseScene: every built room + auto-stitched hallways in ONE scene (no fades between rooms).
 // Static walls/floors/furniture for each floor are merged into a single draw call.
 import * as THREE from 'three';
-import { Kit, mat, basic, labelSprite, skyTexture, softDot, waterMaterial, disposeTree } from './gfx';
+import { Kit, mat, basic, labelSprite, skyTexture, softDot, waterMaterial, disposeTree, pbr, addLights } from './gfx';
+import { Q } from './quality';
 import { ROOMS, item, type RoomCell, type RoomType } from './catalog';
 import { addDecor } from './decor';
 import type { EngineAPI, Interactable, SceneAPI, WorldDoc } from './types';
@@ -158,6 +159,7 @@ export class Interior implements SceneAPI {
 
   constructor(w: WorldDoc) {
     this.scene.background = skyTexture('#2b0f1f', '#4a1d33', '#170912');
+    this.scene.userData.light = addLights(this.scene, true);
     this.scene.add(this.levels[0], this.levels[1]);
     this.world = w;
     this.build(w);
@@ -169,14 +171,15 @@ export class Interior implements SceneAPI {
     this.sig = this.sigOf(w);
     const at = (gx: number, gz: number, lv: number) => cells.find((c) => c.gx === gx && c.gz === gz && c.lv === lv);
     this.rooms = []; this.halls = [];
-    const kits = [new Kit(), new Kit()], glows = [new Kit(), new Kit()];
+    const kits = [new Kit(true), new Kit(true)], glows = [new Kit(), new Kit()];
     const front = cells.filter((c) => c.lv === 0 && c.gx === 0).sort((a, b) => b.gz - a.gz)[0] ?? cells[0];
     const sparkle: number[] = [];
     for (const c of cells) {
       const ox = c.gx * SP, oz = c.gz * SP, oy = c.lv * LV, k = kits[c.lv], g = glows[c.lv], paint = w.paint?.[c.id];
       const R = { ...ROOMS[c.type], wall: paint?.wall ?? ROOMS[c.type].wall, floor: paint?.floor ?? ROOMS[c.type].floor };
       const hasUp = c.lv === 0 && !!at(c.gx, c.gz, 1);
-      // floor (upper floors leave a hole above the stairs)
+      // floor (upper floors leave a hole above the stairs): planks; walls: plaster; furniture: planks (trim sheet)
+      k.strip('planks');
       if (c.lv === 1) { k.box(H * 2, 0.2, H * 2 - 1.6, R.floor, ox, oy - 0.2, oz + 0.8); k.box(H * 2 - 3.2, 0.2, 1.6, R.floor, ox + 1.6, oy - 0.2, oz - H + 0.8); }
       else k.box(H * 2, 0.2, H * 2, R.floor, ox, oy - 0.2, oz);
       // walls: back (-z) & left (-x) full height; front (+z) & right (+x) low cutaway walls; doorways to neighbours
@@ -192,6 +195,7 @@ export class Interior implements SceneAPI {
         if (h > 1) k.box(DOOR * 2, h - 2.3, 0.2, R.wall, ox, oy + 2.3, oz + z).box(DOOR * 2 + 0.3, 0.15, 0.3, 0xd9b38c, ox, oy + 2.25, oz + z);
       };
       const isFront = c === front;
+      k.strip('plaster');
       wallX(-H, WALL, !!nb.l); wallZ(-H, WALL, !!nb.b);
       wallX(H, 0.55, !!nb.r); wallZ(H, 0.55, !!nb.f || isFront);
       k.box(H * 2, 0.12, 0.3, 0xfff1f6, ox, oy + WALL, oz - H).box(0.3, 0.12, H * 2, 0xfff1f6, ox - H, oy + WALL, oz);
@@ -205,13 +209,14 @@ export class Interior implements SceneAPI {
       if (nb.f) this.hall(k, g, ox - DOOR + 0.1, ox + DOOR - 0.1, oz + H, oz + SP - H, oy, R.floor, false);
       // stairs up (back-left corner)
       if (hasUp) for (let s = 0; s < 8; s++) k.box(3.0 / 8 + 0.02, (LV * (s + 1)) / 8, 1.4, 0xd9b38c, ox - 1.3 - (s + 0.5) * (3.0 / 8), oy, oz - H + 0.8);
+      k.strip('planks');
       const b = LAYOUT[c.type](new KitProxy(k, ox, oy, oz) as any, new KitProxy(g, ox, oy, oz) as any);
       this.rooms.push({ c, ox, oy, oz, b, hasUp });
       for (let i = 0; i < 6; i++) sparkle.push(ox - 4 + Math.random() * 8, oy + 1 + Math.random() * 2, oz - 4 + Math.random() * 8);
     }
     for (const d of Object.values(w.decor ?? {})) if (d && d.s === 'inside') addDecor(kits[this.levelOf(d.y)], glows[this.levelOf(d.y)], d);
     for (const lv of [0, 1]) {
-      if (kits[lv].parts.length) this.levels[lv].add(new THREE.Mesh(kits[lv].build(), mat()));
+      if (kits[lv].parts.length) this.levels[lv].add(Object.assign(new THREE.Mesh(kits[lv].build(), pbr('trim')), { castShadow: Q.shadows, receiveShadow: Q.shadows }));
       if (glows[lv].parts.length) this.levels[lv].add(new THREE.Mesh(glows[lv].build(), basic(0xffffff, { vertexColors: true })));
     }
     for (const r of this.rooms) {

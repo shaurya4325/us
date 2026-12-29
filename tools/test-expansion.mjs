@@ -94,7 +94,8 @@ await A.eval(`[...document.querySelectorAll('.panel .tabs-row .pill')].find(p=>p
 await A.eval(`(async()=>{ const e=__us; e.pPos.set(e.player.x+1, e.player.y, e.player.z); return 1 })()`);
 await A.eval(`document.querySelector('.together')?.removeAttribute('disabled'); document.querySelector('.together')?.click(); 1`); await sleep(400);
 await shot('craft-together');
-await A.eval(`document.querySelector('.ct-heart')?.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true})); 1`); await sleep(1600);
+await A.eval(`document.querySelector('.ct-heart')?.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true})); 1`);
+for (let i = 0; i < 12 && Object.keys((await W()).engraved ?? {}).length <= Object.keys(w0.engraved ?? {}).length; i++) await sleep(500);
 check('Craft Together engraves the item', Object.keys((await W()).engraved ?? {}).length > Object.keys(w0.engraved ?? {}).length);
 await A.eval(`document.querySelector('.drawer-bg')?.click(); 1`); await sleep(500);
 // quests board + keepsakes
@@ -103,7 +104,8 @@ await A.eval(`document.querySelector('.drawer-bg')?.click(); 1`); await sleep(40
 
 // co-op: twin runes at the Cloud-Temple (the bot walks to the other rune)
 const temple = JSON.parse(await A.eval(`JSON.stringify(__us.cur.ruins.defs.find(d=>d.id==='temple').runes)`));
-await tp(temple[0][0], temple[0][1]); await sleep(5000);
+await tp(temple[0][0], temple[0][1]);
+for (let i = 0; i < 24 && !(await W()).ruins?.temple; i++) await sleep(500);   // the bot walks over to the other rune
 check('Twin runes: standing on both unseals the temple', !!(await W()).ruins?.temple);
 await sleep(800); await shot('temple-unsealed');
 w0 = await W();

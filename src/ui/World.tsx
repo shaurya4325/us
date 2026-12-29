@@ -96,6 +96,9 @@ export function World({ openDrawer }: { openDrawer: (id: string) => void }) {
 
   /* ---------- engine ---------- */
   const [nightUntil, setNightUntil] = useState(0), [vinyl, setVinyl] = useState<Zone | null>(null);
+  // graphics quality changed in Settings → rebuild the engine with the new tier
+  const [gfxKey, setGfxKey] = useState(0);
+  useEffect(() => { const f = () => setGfxKey((k) => k + 1); window.addEventListener('us-gfx', f); return () => window.removeEventListener('us-gfx', f); }, []);
   useEffect(() => {
     let dead = false, e: Engine | null = null;
     Promise.race([document.fonts.load('700 50px "Pixelify Sans"'), new Promise((r) => setTimeout(r, 1500))]).then(() => {
@@ -121,7 +124,7 @@ export function World({ openDrawer }: { openDrawer: (id: string) => void }) {
       if (SOLO) setSoloEngine(e);
     });
     return () => { dead = true; if (SOLO) setSoloEngine(null); e?.dispose(); eng.current = null; setEngS(null); };
-  }, [base, me]); // eslint-disable-line
+  }, [base, me, gfxKey]); // eslint-disable-line
   useEffect(() => { eng.current?.setWorld(w); }, [world]); // eslint-disable-line
 
   // keyboard: 1-7 hotbar, I inventory
@@ -135,7 +138,7 @@ export function World({ openDrawer }: { openDrawer: (id: string) => void }) {
   useEffect(() => { const t = setInterval(() => setNowT(Date.now()), 5000); return () => clearInterval(t); }, []);
   const hour = new Date(nowT).getHours(), late = hour >= 22 || hour < 5;
   const zone: Zone = nightUntil > nowT ? 'night' : vinyl ?? (hud?.scene === 'inside' ? (late ? 'night' : 'home') : (hud?.biome ?? 'prairie'));
-  useEffect(() => { if (hud) music(zone); }, [zone, !!hud]); // eslint-disable-line
+  useEffect(() => { if (hud) { music(zone); eng.current?.grade(zone); } }, [zone, !!hud]); // eslint-disable-line
   useEffect(() => () => music('home'), []);
 
   // a soft Sky-style title whenever you enter a new biome
@@ -165,7 +168,7 @@ export function World({ openDrawer }: { openDrawer: (id: string) => void }) {
         {hud && hud.pBiome && hud.pBiome !== hud.biome && <div className="where">{PEOPLE[partner].name} · {BIOMES[hud.pBiome].name}</div>}
         {hud?.synergy && <div className="where" style={{ color: 'var(--gold)' }}>✦ Tether synergy · 2× harvest</div>}
         {!!hud?.buffs.length && <div className="row" style={{ gap: 4 }}>{hud.buffs.map((b, i) => <span key={i} className="chip">{{ speed: '🍡 +20% speed', hearts: '🥧 heart steps', energy: '☕', love: '🧋', cozy: '🥟' }[b.b]} · {b.left}s</span>)}</div>}
-        {DEBUG && hud && <div className="debug">{hud.fps} fps · {hud.calls} draws · {Math.round(hud.tri / 1000)}k tris · {hud.link === 'p2p' ? 'direct' : 'cloud'} · {hud.dpr}x</div>}
+        {DEBUG && hud && <div className="debug">{hud.tier} · {hud.fps} fps · {hud.calls} draws · {Math.round(hud.tri / 1000)}k tris · {hud.link === 'p2p' ? 'direct' : 'cloud'} · {hud.dpr}x</div>}
       </div>
       <AnimatePresence>
         {banner && (

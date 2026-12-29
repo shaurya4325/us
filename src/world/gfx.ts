@@ -1,5 +1,6 @@
-// Shared low-cost graphics: one pastel MatCap shared by everything (no lights, no shadow maps),
-// vertex-coloured merged geometry, canvas textures, blob shadows and pooled particles.
+// Shared graphics: tier-aware materials (MatCap on low, PBR with procedural maps above), shader injections
+// (wind, see-through, subsurface scattering, caustics), vertex-coloured merged + quantized geometry, trim-sheet UVs,
+// canvas textures, blob shadows and pooled particles.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
@@ -24,12 +25,89 @@ export function matcap() {
   return _matcap;
 }
 
-export const mat = (opts: THREE.MeshMatcapMaterialParameters = {}) => new THREE.MeshMatcapMaterial({ matcap: matcap(), vertexColors: true, ...opts });
-export const basic = (color: number, opts: THREE.MeshBasicMaterialParameters = {}) => new THREE.MeshBasicMaterial({ color, ...opts });
+import { Q } from './quality';
+import { maps, stripRange, type Strip, type Surface } from './textures';
+
+/* ---------------- materials: MatCap on the low tier, physically based (PBR) on medium/high ---------------- */
+/** chain a shader injection onto a material (keeps earlier injections and gives each combination its own program) */
+export function inject<T extends THREE.Material>(m: T, key: string, fn: (sh: THREE.WebGLProgramParametersWithUniforms) => void): T {
+  const prev = m.onBeforeCompile, prevKey = m.customProgramCacheKey !== THREE.Material.prototype.customProgramCacheKey ? m.customProgramCacheKey.bind(m) : null;
+  m.onBeforeCompile = (sh, r) => { prev?.call(m, sh, r); fn(sh); };
+  m.customProgramCacheKey = () => (prevKey ? prevKey() : '') + '|' + key;
+  return m;
+}
+/** the sun (shared by lights, subsurface scattering, the volumetric shafts and the grading pass) */
+export const LIGHT = { sunDir: { value: new THREE.Vector3(-0.55, 0.78, 0.18).normalize() }, caustT: { value: 0 } };
+
+/** a surface material: MatCap (low) or MeshStandard with the surface's procedural normal / roughness / AO maps */
+export function pbr(kind: Surface = 'plain', opts: THREE.MeshStandardMaterialParameters & THREE.MeshMatcapMaterialParameters = {}) {
+  if (!Q.pbr) { const { roughness, metalness, ...rest } = opts as any; void roughness; void metalness; return new THREE.MeshMatcapMaterial({ matcap: matcap(), vertexColors: true, ...rest }); }
+  const M = Q.maps ? maps(kind) : null;
+  const m = new THREE.MeshStandardMaterial({
+    vertexColors: true, roughness: M ? 1 : kind === 'skin' ? 0.6 : 0.86, metalness: 0,
+    ...(M ? { map: M.detail, normalMap: M.normal, normalScale: new THREE.Vector2(kind === 'foliage' ? 0.4 : 0.9, kind === 'foliage' ? 0.4 : 0.9), roughnessMap: M.orm, aoMap: M.orm, aoMapIntensity: 0.85 } : {}),
+    ...opts,
+  });
+  if (Q.sss && (kind === 'foliage' || kind === 'skin')) subsurface(m, kind === 'skin' ? new THREE.Color(0xff8a7a) : new THREE.Color(0xc8ff9a), kind === 'skin' ? 0.55 : 0.8);
+  if (Q.caustics && (kind === 'ground' || kind === 'trim')) caustics(m);
+  return m;
+}
+export const mat = (opts: THREE.MeshMatcapMaterialParameters & THREE.MeshStandardMaterialParameters = {}) => pbr('plain', opts);
+/** unlit colour; on tiers with bloom, glowing (vertex-coloured) kits are pushed past 1.0 so they bloom */
+export const basic = (color: number, opts: THREE.MeshBasicMaterialParameters = {}) => {
+  const m = new THREE.MeshBasicMaterial({ color, ...opts });
+  if (Q.bloom && opts.vertexColors) m.color.multiplyScalar(1.6);
+  return m;
+};
+
+/** subsurface scattering (cheap): light that passes through leaves, petals and skin when the sun is behind them */
+export function subsurface<T extends THREE.Material>(m: T, tintC: THREE.Color, amount: number): T {
+  return inject(m, 'sss', (sh) => {
+    sh.uniforms.uSunDir = LIGHT.sunDir; sh.uniforms.uSssC = { value: tintC }; sh.uniforms.uSss = { value: amount };
+    sh.fragmentShader = 'uniform vec3 uSunDir; uniform vec3 uSssC; uniform float uSss;\n' + sh.fragmentShader.replace('#include <opaque_fragment>', `
+      { vec3 sv = normalize((viewMatrix * vec4(uSunDir, 0.0)).xyz); vec3 vv = normalize(-vViewPosition);
+        float back = pow(clamp(dot(vv, -sv), 0.0, 1.0), 3.0), wrap = clamp(0.5 - 0.5 * dot(normal, sv), 0.0, 1.0);
+        outgoingLight += diffuseColor.rgb * uSssC * (back * 0.55 + wrap * 0.18) * uSss; }
+      #include <opaque_fragment>`);
+  });
+}
+/** caustics: rippling light patterns on everything under water (pond, streams, lagoon floor, the indoor pool) */
+export function caustics<T extends THREE.Material>(m: T): T {
+  return inject(m, 'caustic', (sh) => {
+    sh.uniforms.uCT = LIGHT.caustT;
+    sh.vertexShader = 'varying vec3 vCW;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n vCW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.fragmentShader = 'uniform float uCT; varying vec3 vCW;\n' + sh.fragmentShader.replace('#include <opaque_fragment>', `
+      { float under = smoothstep(-0.1, -0.42, vCW.y) * (1.0 - smoothstep(-2.2, -3.0, vCW.y)) * step(vCW.y, 2.0);
+        if (under > 0.0) {
+          vec2 p = vCW.xz * 1.6; float t = uCT;
+          vec2 w = vec2(sin(p.y * 1.3 + t * 1.1), cos(p.x * 1.1 - t * 0.9)) * 0.6;
+          float c1 = abs(sin(p.x + w.x + t * 0.7) + sin(p.y + w.y - t * 0.6)), c2 = abs(sin((p.x + p.y) * 0.8 - w.y + t * 0.5) + sin((p.x - p.y) * 0.9 + w.x - t * 0.4));
+          float c = pow(clamp(1.0 - min(c1, c2) * 0.7, 0.0, 1.0), 6.0);
+          outgoingLight = outgoingLight * mix(1.0, 0.78, under) + vec3(0.75, 0.97, 1.0) * c * 0.65 * under; } }
+      #include <opaque_fragment>`);
+  });
+}
+
+/** sky + sun for a scene on the PBR tiers (the sun casts soft shadows on high) */
+export function addLights(scene: THREE.Scene, indoor = false) {
+  if (!Q.pbr) return null;
+  const hemi = new THREE.HemisphereLight(indoor ? 0xfff0f5 : 0xf8f4ff, indoor ? 0x8d6474 : 0x9cc79a, indoor ? 1.7 : 1.85);
+  const sun = new THREE.DirectionalLight(indoor ? 0xffe0c4 : 0xfff0da, indoor ? 1.5 : 2.5);
+  sun.position.copy(LIGHT.sunDir.value).multiplyScalar(40);
+  if (Q.shadows) {
+    sun.castShadow = true; sun.shadow.mapSize.set(Q.shadowSize, Q.shadowSize);
+    const c = sun.shadow.camera; c.left = -17; c.right = 17; c.top = 17; c.bottom = -17; c.near = 1; c.far = 100;
+    sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.035;
+  }
+  scene.add(hemi, sun, sun.target);
+  return { hemi, sun };
+}
+/** clouds: soft and bright on every tier */
+export const cloudMat = () => (Q.pbr ? new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, emissive: 0xf4eef6, emissiveIntensity: 0.55 }) : new THREE.MeshMatcapMaterial({ matcap: matcap(), color: 0xffffff }));
 
 /** wind sway for grass/flowers/foliage: bends vertices by height, per-instance phase */
 export function windy(m: THREE.Material, uTime: { value: number }, amount = 0.12) {
-  m.onBeforeCompile = (sh) => {
+  return inject(m, 'windy' + amount.toFixed(3), (sh) => {
     sh.uniforms.uTime = uTime;
     sh.vertexShader = 'uniform float uTime;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
       #ifdef USE_INSTANCING
@@ -39,32 +117,28 @@ export function windy(m: THREE.Material, uTime: { value: number }, amount = 0.12
       #endif
       float sw = sin(uTime * 1.7 + ip.x * 0.6 + ip.z * 0.45) * ${amount.toFixed(3)} * max(position.y, 0.0);
       transformed.x += sw; transformed.z += sw * 0.6;`);
-  };
-  m.customProgramCacheKey = () => 'windy' + amount.toFixed(3);   // each sway strength is its own program
-  return m;
+  });
 }
 
 /** see-through: anything between the camera and your character dissolves into a soft pixel dither,
  *  so tree canopies, pillars and roofs never hide you. The engine updates these uniforms every frame. */
 export const SEE = { uP: { value: new THREE.Vector2(-9999, -9999) }, uR: { value: 0 }, uZ: { value: 0 } };
 export function seeThrough<T extends THREE.Material>(m: T): T {
-  const prev = m.onBeforeCompile, key = m.customProgramCacheKey !== THREE.Material.prototype.customProgramCacheKey ? m.customProgramCacheKey.bind(m) : null;
-  m.onBeforeCompile = (sh, r) => {
-    prev?.call(m, sh, r);
+  return inject(m, 'see', (sh) => {
     sh.uniforms.uSeeP = SEE.uP; sh.uniforms.uSeeR = SEE.uR; sh.uniforms.uSeeZ = SEE.uZ;
     sh.fragmentShader = 'uniform vec2 uSeeP; uniform float uSeeR; uniform float uSeeZ;\n' + sh.fragmentShader.replace('void main() {', `void main() {
       { float sd = distance(gl_FragCoord.xy, uSeeP) / max(uSeeR, 1.0);
         if (sd < 1.0 && gl_FragCoord.z < uSeeZ) { float ck = mod(floor(gl_FragCoord.x * 0.5) + floor(gl_FragCoord.y * 0.5), 2.0); if (sd < 0.55 || ck > 0.5) discard; } }`);
-  };
-  m.customProgramCacheKey = () => (key ? key() : '') + '|see';
-  return m;
+  });
 }
 
 /** give a geometry a flat vertex colour and normalise attributes so anything can be merged */
 export function tint(geo: THREE.BufferGeometry, color: number | THREE.Color, jitter = 0) {
   const g = geo.index ? geo.toNonIndexed() : geo;
-  g.deleteAttribute('uv');
-  const n = g.attributes.position.count, col = new Float32Array(n * 3), c = new THREE.Color(color);
+  const n = g.attributes.position.count;
+  if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(n * 2), 2));
+  for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k);
+  const col = new Float32Array(n * 3), c = new THREE.Color(color);
   for (let i = 0; i < n; i++) {
     const j = jitter ? 1 + (Math.random() - 0.5) * jitter : 1;
     col[i * 3] = c.r * j; col[i * 3 + 1] = c.g * j; col[i * 3 + 2] = c.b * j;
@@ -73,12 +147,22 @@ export function tint(geo: THREE.BufferGeometry, color: number | THREE.Color, jit
   return g;
 }
 
-/** tiny builder: add tinted primitives with transforms, then merge into one geometry (one draw call) */
+/** tiny builder: add tinted primitives with transforms, then merge into one geometry (one draw call).
+ *  A trim kit (new Kit(true)) maps every part into a strip of the trim sheet: kit.strip('planks') before adding. */
 export class Kit {
   parts: THREE.BufferGeometry[] = [];
-  private m = new THREE.Matrix4(); private q = new THREE.Quaternion(); private e = new THREE.Euler(); private s = new THREE.Vector3(); private p = new THREE.Vector3();
+  private cur: Strip = 'plaster';
+  private m = new THREE.Matrix4(); private q = new THREE.Quaternion(); private e = new THREE.Euler(); private s = new THREE.Vector3(); private p = new THREE.Vector3(); private bb = new THREE.Box3(); private sz = new THREE.Vector3();
+  constructor(public trim = false) {}
+  /** choose the trim-sheet strip for the parts added next */
+  strip(s: Strip) { this.cur = s; return this; }
   add(geo: THREE.BufferGeometry, color: number, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy = sx, sz = sx, jitter = 0) {
     const g = tint(geo, color, jitter);
+    if (this.trim) {                                   // remap uv into the strip, tiled along u by the part's real size
+      g.computeBoundingBox(); this.bb.copy(g.boundingBox!).getSize(this.sz);
+      const [v0, v1] = stripRange(this.cur), uv = g.attributes.uv as THREE.BufferAttribute, rep = Math.max(1, Math.round(Math.max(this.sz.x * sx, this.sz.z * sz, this.sz.y * sy) / 1.2));
+      for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * rep, v0 + (v1 - v0) * Math.min(1, Math.max(0, uv.getY(i))));
+    }
     this.m.compose(this.p.set(x, y, z), this.q.setFromEuler(this.e.set(rx, ry, rz)), this.s.set(sx, sy, sz));
     g.applyMatrix4(this.m);
     this.parts.push(g);
@@ -87,7 +171,17 @@ export class Kit {
   box(w: number, h: number, d: number, c: number, x = 0, y = 0, z = 0, ry = 0) { return this.add(new THREE.BoxGeometry(w, h, d), c, x, y + h / 2, z, 0, ry); }
   cyl(rt: number, rb: number, h: number, c: number, x = 0, y = 0, z = 0, seg = 10) { return this.add(new THREE.CylinderGeometry(rt, rb, h, seg), c, x, y + h / 2, z); }
   ball(r: number, c: number, x = 0, y = 0, z = 0, sx = 1, sy = sx, sz = sx, det = 1) { return this.add(new THREE.IcosahedronGeometry(r, det), c, x, y, z, 0, 0, 0, sx, sy, sz); }
-  build() { const g = mergeGeometries(this.parts, false)!; this.parts.forEach((p) => p.dispose()); this.parts = []; g.computeBoundingSphere(); return g; }
+  build() { const g = mergeGeometries(this.parts, false)!; this.parts.forEach((p) => p.dispose()); this.parts = []; g.computeBoundingSphere(); return quantize(g); }
+}
+
+/** mesh quantization: colours as normalized Uint8, normals as normalized Int8 (positions stay float for precision);
+ *  roughly halves the GPU memory of every merged mesh */
+export function quantize(g: THREE.BufferGeometry) {
+  const c = g.attributes.color as THREE.BufferAttribute | undefined;
+  if (c && c.array instanceof Float32Array) { const q = new Uint8Array(c.count * c.itemSize); for (let i = 0; i < q.length; i++) q[i] = Math.round(Math.min(1, Math.max(0, c.array[i])) * 255); g.setAttribute('color', new THREE.BufferAttribute(q, c.itemSize, true)); }
+  const n = g.attributes.normal as THREE.BufferAttribute | undefined;
+  if (n && n.array instanceof Float32Array) { const q = new Int8Array(n.count * 3); for (let i = 0; i < q.length; i++) q[i] = Math.round(Math.min(1, Math.max(-1, n.array[i])) * 127); g.setAttribute('normal', new THREE.BufferAttribute(q, 3, true)); }
+  return g;
 }
 
 export function skyTexture(top = '#9fd9f2', mid = '#ffe3ef', bottom = '#fff6e8') {

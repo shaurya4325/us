@@ -7,10 +7,11 @@ import {
   type BiomeId, type Surface,
 } from '../data/biomes';
 import { BLOCKS, dayKey } from '../data/craftingRegistry';
-import { Kit, basic, disposeTree, labelSprite, mat, rand, seeThrough, softDot, waterMaterial, windy } from './gfx';
+import { Kit, addLights, basic, disposeTree, labelSprite, mat, pbr, rand, seeThrough, softDot, waterMaterial, windy } from './gfx';
+import { Q } from './quality';
 import { CABLE_COST, ROOMS, canAfford, costText, item, negate, type RoomCell } from './catalog';
 import { GIANTS, KINDS, SPAWNS, type NodeKindId, type Part } from './nodes';
-import { BiomeStreamer } from './BiomeStreamer';
+import { fastHeight, BiomeStreamer } from './BiomeStreamer';
 import { Structures } from './AbandonedStructures';
 import { addDecor } from './decor';
 import type { EngineAPI, Interactable, SceneAPI, WorldDoc } from './types';
@@ -32,7 +33,7 @@ export const cellPos = (c: { gx: number; gz: number }) => [PLOT.x + c.gx * CELL,
 const H = (x: number, z: number) => sampleTerrain(x, z).h;
 
 interface Node { id: string; kind: NodeKindId; biome: BiomeId; x: number; z: number; y: number; s: number; idx: number; hp: number; wob: number; rot: number }
-interface NodeSet { biome: BiomeId; kind: NodeKindId; meshes: { m: THREE.InstancedMesh; part: Part }[]; nodes: Node[]; dirty: boolean }
+interface NodeSet { biome: BiomeId; kind: NodeKindId; meshes: { m: THREE.InstancedMesh; part: Part }[]; nodes: Node[]; dirty: boolean; imp?: { mesh: THREE.InstancedMesh; c: THREE.Vector3; rt: THREE.WebGLRenderTarget } }
 interface Bug { x: number; y: number; z: number; a: number; cx: number; cz: number; gone: number; biome: BiomeId }
 
 /** a 4x4 bucket grid so collision and "what's near me" checks stay cheap with hundreds of nodes */
@@ -72,6 +73,7 @@ export class Overworld implements SceneAPI {
     this.skyCanvas.width = 4; this.skyCanvas.height = 256;
     this.skyTex = new THREE.CanvasTexture(this.skyCanvas); this.skyTex.colorSpace = THREE.SRGBColorSpace;
     S.background = this.skyTex; S.fog = new THREE.Fog(0xe9f4f0, 36, 92);
+    S.userData.light = addLights(S);          // sky + sun on the PBR tiers (the engine moves the sun's shadow with you)
     BIOMES.prairie.sky.forEach((c, i) => { this.skyNow[i].set(c); this.skyTarget[i].set(c); });
     this.fogC.set(BIOMES.prairie.fog); this.fogTarget.copy(this.fogC); this.paintSky();
     this.streamer = new BiomeStreamer(S, this.uTime);
@@ -150,15 +152,23 @@ export class Overworld implements SceneAPI {
     // one InstancedMesh per (biome, kind, part), parented to the biome's streamed group
     const byKey = new Map<string, Node[]>();
     for (const n of this.nodes) { const k = `${n.biome}:${n.kind}`; (byKey.get(k) ?? byKey.set(k, []).get(k)!).push(n); }
-    const shared = { matcap: seeThrough(mat()), glow: seeThrough(basic(0xffffff)) };
-    const winds = new Map<number, THREE.Material>();
+    // one material per surface: bark (trunks, stumps), stone (rocks, crystals, quartz), foliage (anything that sways:
+    // leaves, petals, bushes; with subsurface scattering), glow (bioluminescent bits, they bloom)
+    const mats = new Map<string, THREE.Material>(), glow = seeThrough(basic(0xffffff));
+    const matFor = (K: (typeof KINDS)[NodeKindId], part: Part) => {
+      if (part.glow) return glow;
+      const surf = part.wind ? 'foliage' : K.tree || part.stump ? 'bark' : ['stone', 'crystal', 'gold'].includes(K.fx) ? 'stone' : 'plain';
+      const key = surf + (part.wind ?? '');
+      if (!mats.has(key)) { const m0 = pbr(surf as any); mats.set(key, seeThrough(part.wind ? windy(m0, this.uTime, part.wind) : m0)); }
+      return mats.get(key)!;
+    };
     for (const [key, ns] of byKey) {
       const [biome, kind] = key.split(':') as [BiomeId, NodeKindId];
       ns.forEach((n, i) => (n.idx = i));
       const set: NodeSet = { biome, kind, nodes: ns, dirty: true, meshes: [] };
       for (const part of KINDS[kind].parts) {
-        const material = part.glow ? shared.glow : part.wind ? winds.get(part.wind) ?? winds.set(part.wind, seeThrough(windy(mat(), this.uTime, part.wind))).get(part.wind)! : shared.matcap;
-        const m = new THREE.InstancedMesh(part.geo(), material, ns.length);
+        const m = new THREE.InstancedMesh(part.geo(), matFor(KINDS[kind], part), ns.length);
+        m.castShadow = Q.shadows && !part.glow; m.receiveShadow = Q.shadows;
         ns.forEach((n, i) => m.setColorAt(i, this.col.set(part.palette ? part.palette[(i * 7 + (n.id.length * 3)) % part.palette.length] : 0xffffff)));
         this.streamer.groups[biome].add(m); set.meshes.push({ m, part });
       }
@@ -186,18 +196,35 @@ export class Overworld implements SceneAPI {
     if (KINDS[n.kind].giant) return (this.world.giants?.[n.id]?.down ?? 0) > now;
     return (this.world.nodes?.[n.id] ?? 0) > now;
   }
+  /* level of detail + occlusion: near trees are full meshes, far ones become billboard impostors, and anything the
+     terrain hides from the camera is skipped entirely */
+  private view = new THREE.Vector2(0, 6); private lodAt = new THREE.Vector2(1e9, 1e9); private camQ = new THREE.Quaternion();
+  private occluded(n: Node) {
+    // the fixed iso camera sits 23 units back along (sin45·cos42, sin42, cos45·cos42) from the point it looks at
+    const cx = this.view.x + 11.97, cy = 15.39, cz = this.view.y + 11.97, top = n.y + (KINDS[n.kind].tree ? 1.6 : 0.6);
+    for (let i = 1; i < 9; i++) { const t = i / 9, x = n.x + (cx - n.x) * t, y = top + (cy - top) * t, z = n.z + (cz - n.z) * t; if (fastHeight(x, z) > y + 0.25) return true; }
+    return false;
+  }
   private refreshNodes(all = false) {
     const now = Date.now();
     for (const set of this.sets) {
       if (!all && !set.dirty && !this.streamer.groups[set.biome].visible) continue;
       set.dirty = false;
+      let anyImp = false;
       for (const n of set.nodes) {
         const down = this.isDown(n, now), K = KINDS[n.kind];
         let s = n.s;
         if (n.kind === 'planted') { const p = this.world.planted?.[n.id]; s = p && n.id ? Math.min(1, 0.25 + (now - p.at) / 90_000) * 0.9 : 0; }
         const wob = n.wob > 0 ? Math.sin(n.wob * 40) * n.wob * 0.5 : 0, live = s > 0 && !down;
+        const dist = Math.hypot(n.x - this.view.x, n.z - this.view.y), hidden = live && dist > 6 && dist < 40 && this.occluded(n);
+        const far = !!set.imp && live && !hidden && n.wob <= 0 && dist > Q.lodNear;
+        if (set.imp) {
+          if (far) { anyImp = true; this.m4.compose(this.v.set(n.x, n.y, n.z).addScaledVector(set.imp.c, s), this.camQ, this.s3.setScalar(s)); }
+          else this.m4.makeScale(0, 0, 0);
+          set.imp.mesh.setMatrixAt(n.idx, this.m4);
+        }
         for (const { m, part } of set.meshes) {
-          const show = part.stump ? down && s > 0 : live;
+          const show = !hidden && !far && (part.stump ? down && s > 0 : live);
           this.m4.compose(this.v.set(n.x, n.y, n.z), this.q.setFromEuler(this.e.set(wob * (K.tree ? 0.3 : 0), n.rot, wob * (K.tree ? 0.3 : 0.4))), this.s3.setScalar(show ? (part.stump ? n.s : s) : 0.0001));
           m.setMatrixAt(n.idx, this.m4);
         }
@@ -205,12 +232,46 @@ export class Overworld implements SceneAPI {
       // skip draws that would show nothing (no stumps yet, no planted saplings yet)
       const anyDown = set.nodes.some((n) => n.id && this.isDown(n, now)), anyLive = set.nodes.some((n) => n.id && !this.isDown(n, now));
       for (const { m, part } of set.meshes) { m.visible = part.stump ? anyDown : anyLive || !!set.nodes.find((n) => n.wob > 0); m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
+      if (set.imp) { set.imp.mesh.visible = anyImp; set.imp.mesh.instanceMatrix.needsUpdate = true; }
     }
+  }
+
+  /** billboard impostors: render each tree kind once, from the exact game camera angle, into a small texture; far
+   *  trees then draw as one camera-facing quad each (the camera never rotates, so the picture always matches) */
+  captureImpostors(r: THREE.WebGLRenderer, cam: THREE.Camera) {
+    this.camQ.copy(cam.quaternion);
+    const prevTarget = r.getRenderTarget(), prevClear = r.getClearColor(new THREE.Color()), prevAlpha = r.getClearAlpha(), prevShadow = r.shadowMap.enabled;
+    r.shadowMap.enabled = false;
+    for (const set of this.sets) {
+      const K = KINDS[set.kind];
+      if (!K.tree || K.giant || set.kind === 'planted' || set.imp) continue;
+      const tmp = new THREE.Scene(), box = new THREE.Box3();
+      addLights(tmp);
+      for (const { m, part } of set.meshes) {
+        if (part.stump) continue;
+        const mm = (pbr(part.wind ? 'foliage' : 'bark') as THREE.MeshStandardMaterial);
+        if (part.palette) mm.color.set(part.palette[0]);
+        const mesh = new THREE.Mesh(m.geometry, mm); tmp.add(mesh);
+        m.geometry.computeBoundingBox(); box.union(m.geometry.boundingBox!);
+      }
+      const c = box.getCenter(new THREE.Vector3()), rad = box.getSize(new THREE.Vector3()).length() / 2;
+      const oc = new THREE.OrthographicCamera(-rad, rad, rad, -rad, 0.1, rad * 6);
+      oc.quaternion.copy(cam.quaternion); oc.position.copy(c).add(new THREE.Vector3(0, 0, rad * 3).applyQuaternion(cam.quaternion)); oc.updateMatrixWorld();
+      const rt = new THREE.WebGLRenderTarget(128, 128); rt.texture.generateMipmaps = true; rt.texture.minFilter = THREE.LinearMipmapLinearFilter;
+      r.setRenderTarget(rt); r.setClearColor(0x000000, 0); r.clear(); r.render(tmp, oc);
+      tmp.traverse((o: any) => { if (o.isMesh) (o.material as THREE.Material).dispose(); });
+      const quad = new THREE.PlaneGeometry(rad * 2, rad * 2);
+      const mesh = new THREE.InstancedMesh(quad, new THREE.MeshBasicMaterial({ map: rt.texture, alphaTest: 0.45, transparent: false }), set.nodes.length);
+      mesh.visible = false; this.streamer.groups[set.biome].add(mesh);
+      set.imp = { mesh, c, rt }; set.dirty = true;
+    }
+    r.setRenderTarget(prevTarget); r.setClearColor(prevClear, prevAlpha); r.shadowMap.enabled = prevShadow;
+    this.refreshNodes(true);
   }
 
   /* ---------------- homestead camp (prairie) ---------------- */
   private buildHomestead() {
-    const k = new Kit(), r = rand(9), G = this.streamer.groups.prairie;
+    const k = new Kit(true).strip('bricks'), r = rand(9), G = this.streamer.groups.prairie;
     for (let i = 0; i < 26; i++) {
       const a = (i / 26) * Math.PI * 2, rr = POND.r + 0.25 + r() * 0.3, x = POND.x + Math.cos(a) * rr, z = POND.z + Math.sin(a) * rr;
       k.add(new THREE.DodecahedronGeometry(0.16 + r() * 0.12, 0), 0xe7e0ee, x, H(x, z) + 0.03, z, r(), r(), 0, 1, 0.6, 1);
@@ -234,8 +295,8 @@ export class Overworld implements SceneAPI {
     const B = CAMP.board, by = H(B.x, B.z);
     k.cyl(0.07, 0.08, 1.9, 0x8a5a3c, B.x - 0.7, by, B.z).cyl(0.07, 0.08, 1.9, 0x8a5a3c, B.x + 0.7, by, B.z).box(1.7, 1.0, 0.1, 0xc08a5e, B.x, by + 0.85, B.z).add(new THREE.ConeGeometry(1.2, 0.35, 4), 0xff8fb8, B.x, by + 2.05, B.z, 0, Math.PI / 4, 0, 1, 1, 0.35);
     [[-0.45, 1.45, 0xfff6e8], [0.2, 1.5, 0xffe3ee], [0.5, 1.15, 0xe6f4ff], [-0.2, 1.1, 0xfff0b0]].forEach(([dx, dy, c]) => k.box(0.42, 0.34, 0.03, c, B.x + dx, by + dy - 0.2, B.z + 0.07));
-    G.add(new THREE.Mesh(k.build(), mat()));
-    const pw = new THREE.Mesh(new THREE.CircleGeometry(POND.r + 0.25, 40), waterMaterial(this.uTime)); pw.rotation.x = -Math.PI / 2; pw.position.set(POND.x, -0.1, POND.z); pw.renderOrder = 2; G.add(pw);
+    G.add(Object.assign(new THREE.Mesh(k.build(), pbr('trim')), { castShadow: Q.shadows, receiveShadow: Q.shadows }));
+    this.streamer.water('prairie', new THREE.CircleGeometry(POND.r + 0.25, 40), -0.1, POND.x, POND.z);
     const kk = new Kit().ball(0.12, 0xff8a3d, 0, 0, 0, 0.7, 0.45, 1.6).add(new THREE.ConeGeometry(0.08, 0.14, 4), 0xffffff, 0, 0, -0.22, Math.PI / 2);
     this.koi = new THREE.InstancedMesh(kk.build(), mat(), 5); this.koi.frustumCulled = false; G.add(this.koi);
     const sign = labelSprite('Our House Plot', '#F5A3C7', 1.2, false); sign.position.set(PLOT.x + 3.2, 1.9, PLOT.z + 7); G.add(sign);
@@ -262,14 +323,14 @@ export class Overworld implements SceneAPI {
   }
   private rebuildStations() {
     for (const m of [this.stationMesh, this.ghostMesh]) if (m) { m.parent?.remove(m); m.geometry.dispose(); (m.material as THREE.Material).dispose(); }
-    const k = new Kit(), g = new Kit(), gh = new Kit();
+    const k = new Kit(true).strip('planks'), g = new Kit(), gh = new Kit();
     for (const [id, p] of Object.entries(CAMP)) {
       if (id === 'board') continue;
       const built = id === 'table' || !!this.world.stations?.[id];
       if (built) this.station(k, g, id, p.x, p.z); else { const tg = new Kit(); this.station(gh, tg, id, p.x, p.z); tg.parts.forEach((x) => x.dispose()); }
     }
     const glow = g.parts.length ? new THREE.Mesh(g.build(), basic(0xffffff, { vertexColors: true })) : null;
-    this.stationMesh = new THREE.Mesh(k.build(), mat()); if (glow) this.stationMesh.add(glow);
+    this.stationMesh = new THREE.Mesh(k.build(), pbr('trim')); this.stationMesh.castShadow = this.stationMesh.receiveShadow = Q.shadows; if (glow) this.stationMesh.add(glow);
     this.streamer.groups.prairie.add(this.stationMesh);
     this.ghostMesh = gh.parts.length ? new THREE.Mesh(gh.build(), new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.22, depthWrite: false })) : null;
     if (this.ghostMesh) this.streamer.groups.prairie.add(this.ghostMesh);
@@ -278,7 +339,7 @@ export class Overworld implements SceneAPI {
     disposeTree(this.decorMesh); this.decorMesh.clear();
     const k = new Kit(), g = new Kit();
     for (const d of Object.values(this.world.decor ?? {})) if (d && d.s === 'over') addDecor(k, g, d);
-    if (k.parts.length) this.decorMesh.add(new THREE.Mesh(k.build(), mat()));
+    if (k.parts.length) this.decorMesh.add(Object.assign(new THREE.Mesh(k.build(), pbr('trim')), { castShadow: Q.shadows }));
     if (g.parts.length) this.decorMesh.add(new THREE.Mesh(g.build(), basic(0xffffff, { vertexColors: true })));
   }
 
@@ -311,26 +372,26 @@ export class Overworld implements SceneAPI {
       this.house.add(new THREE.Mesh(k.build(), mat()));
       return;
     }
-    const k = new Kit(), glow = new Kit(), top = new Map<string, number>();
+    const k = new Kit(true), glow = new Kit(), top = new Map<string, number>();
     for (const c of rooms) top.set(`${c.gx},${c.gz}`, Math.max(top.get(`${c.gx},${c.gz}`) ?? 0, c.lv));
     for (const c of rooms) {
       const [x, z] = cellPos(c), R = ROOMS[c.type], y = 0.3 + c.lv * 2.2, w = CELL - 0.3, wall = this.world.paint?.[c.id]?.wall ?? R.wall;
-      k.box(w, 2.2, w, wall, x, y, z).box(w + 0.1, 0.25, w + 0.1, 0xfff1f6, x, y, z);
+      k.strip('plaster').box(w, 2.2, w, wall, x, y, z).strip('bricks').box(w + 0.1, 0.25, w + 0.1, 0xfff1f6, x, y, z);
       glow.box(0.7, 0.7, 0.05, 0xfff0b0, x - 0.8, y + 0.9, z + w / 2 + 0.01).box(0.7, 0.7, 0.05, 0xfff0b0, x + 0.8, y + 0.9, z + w / 2 + 0.01).box(0.05, 0.7, 0.7, 0xfff0b0, x + w / 2 + 0.01, y + 0.9, z);
       if (top.get(`${c.gx},${c.gz}`) === c.lv) {
         const roof = new THREE.ConeGeometry(w * 0.78, 1.5, 4); roof.rotateY(Math.PI / 4);
-        k.add(roof, ['greenhouse', 'pool', 'observatory'].includes(c.type) ? 0xbfeef0 : 0xff8fb8, x, y + 2.95, z);
+        k.strip('tiles').add(roof, ['greenhouse', 'pool', 'observatory'].includes(c.type) ? 0xbfeef0 : 0xff8fb8, x, y + 2.95, z);
         if (c.type === 'rooftop') k.cyl(0.05, 0.05, 0.8, 0x8a5a3c, x + 1.2, y + 2.2, z + 1.2);
       }
       this.blocks.push({ x, z, h: y + 2.2 });
     }
     const front = rooms.filter((c) => c.lv === 0 && c.gx === 0).sort((a, b) => b.gz - a.gz)[0] ?? rooms.find((c) => c.lv === 0)!;
     const [fx, fz] = cellPos(front), dz = fz + (CELL - 0.3) / 2;
-    k.box(1.0, 1.55, 0.12, 0x9a6a46, fx, 0.3, dz + 0.03).ball(0.06, 0xffd27a, fx + 0.3, 1.1, dz + 0.12);
+    k.strip('planks').box(1.0, 1.55, 0.12, 0x9a6a46, fx, 0.3, dz + 0.03).ball(0.06, 0xffd27a, fx + 0.3, 1.1, dz + 0.12);
     this.door = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 1.9), new THREE.MeshBasicMaterial({ map: softDot(), color: 0xffc7a0, transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending }));
     this.door.position.set(fx, 1.1, dz + 0.15);
     this.doorPos = [fx, dz + 0.9];
-    this.house.add(new THREE.Mesh(k.build(), seeThrough(mat())), new THREE.Mesh(glow.build(), basic(0xffffff, { vertexColors: true })), this.door);
+    this.house.add(Object.assign(new THREE.Mesh(k.build(), seeThrough(pbr('trim'))), { castShadow: Q.shadows, receiveShadow: Q.shadows }), new THREE.Mesh(glow.build(), basic(0xffffff, { vertexColors: true })), this.door);
     const lab = labelSprite('Enter', '#FFD27A', 0.9, false); lab.position.set(fx, 2.3, dz + 0.2); this.house.add(lab);
   }
 
@@ -565,7 +626,8 @@ export class Overworld implements SceneAPI {
     }
     // hit wobble + periodic respawn refresh (visible biomes only)
     for (const n of this.nodes) if (n.wob > 0) { n.wob = Math.max(0, n.wob - dt); this.dirty(n); }
-    if ((this.refT += dt) > 2) { this.refT = 0; for (const s of this.sets) if (this.streamer.groups[s.biome].visible) s.dirty = true; }
+    this.view.set(P.x, P.z);
+    if ((this.refT += dt) > 2 || this.view.distanceTo(this.lodAt) > 1.5) { this.refT = 0; this.lodAt.copy(this.view); for (const s of this.sets) if (this.streamer.groups[s.biome].visible) s.dirty = true; }
     if (this.sets.some((s) => s.dirty)) this.refreshNodes();
     if (this.door) (this.door.material as THREE.MeshBasicMaterial).opacity = 0.35 + Math.sin(t * 3) * 0.2;
     // Sky-Cable packets glide to the hopper; the host phone is the single source of truth for income
@@ -612,5 +674,5 @@ export class Overworld implements SceneAPI {
   coopHint(P: { x: number; z: number }) { return this.ruins.coopHint(P); }
   partnerKey(id: string) { this.ruins.partnerKey(id); }
 
-  dispose() { disposeTree(this.scene); this.skyTex.dispose(); }
+  dispose() { for (const s of this.sets) s.imp?.rt.dispose(); disposeTree(this.scene); this.skyTex.dispose(); }
 }

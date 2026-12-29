@@ -5,7 +5,9 @@ import { Chibi, petMesh, type Anim } from './chibi';
 import { Overworld } from './overworld';
 import { Interior } from './interior';
 import { Net, type Act, type Snap } from './net';
-import { Kit, Particles, SEE, Shadows, heartTex, mat, softDot } from './gfx';
+import { Kit, LIGHT, Particles, SEE, Shadows, heartTex, mat, softDot } from './gfx';
+import { Q, chooseTier, lower, rememberDown, tierPref } from './quality';
+import { Post, type GradeName } from './post';
 import { PETS, TOOLS, item, GIFTABLE, type PetId, type ToolId } from './catalog';
 import type { EngineAPI, Interactable, SceneAPI, WorldDoc } from './types';
 import { PEOPLE, CAPES, type Who } from '../config/people';
@@ -23,7 +25,7 @@ export interface HudState {
   ctx: { label: string; icon: string; locked?: string; tint?: string } | null;
   love: number; near: boolean; scene: 'over' | 'inside'; holding: boolean;
   partnerScene: 'over' | 'inside' | null; moment: boolean; fps: number; calls: number; link: 'p2p' | 'cloud'; dpr: number; synergy: boolean;
-  biome: BiomeId | null; held: string; buffs: { b: Buff; left: number }[]; tri: number;
+  biome: BiomeId | null; held: string; buffs: { b: Buff; left: number }[]; tri: number; tier: string;
   pBiome: BiomeId | null; pArrow: number | null; pDist: number;
 }
 export interface EngineOpts {
@@ -78,12 +80,16 @@ export class Engine implements EngineAPI {
   constructor(o: EngineOpts) {
     this.o = o; this.me = o.me; this.partner = o.me === 'shaurya' ? 'arushi' : 'shaurya'; this.world = o.world;
     this.host = o.me === 'shaurya' || o.solo; this.partnerName = PEOPLE[this.partner].name;
+    chooseTier();                                             // decides materials, post, shadows, reflections for this mount
     this.renderer = new THREE.WebGLRenderer({ canvas: o.canvas, antialias: false, powerPreference: 'high-performance', stencil: false });
-    this.renderer.shadowMap.enabled = false;
+    this.renderer.shadowMap.enabled = Q.shadows; this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;   // soft directional shadows (high)
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = Q.pbr ? THREE.NeutralToneMapping : THREE.NoToneMapping; this.renderer.toneMappingExposure = 1.05;
     this.renderer.info.autoReset = false;
     this.maxDpr = Math.min(window.devicePixelRatio || 1, 1.5); this.dpr = this.maxDpr;
     this.camera = new THREE.PerspectiveCamera(FOV, 1, 0.5, 140);
+    this.camera.position.set(Math.sin(YAW) * Math.cos(PITCH) * 23, Math.sin(PITCH) * 23, Math.cos(YAW) * Math.cos(PITCH) * 23); this.camera.lookAt(0, 0, 0);
+    if (Q.post) this.post = new Post(this.renderer, new THREE.Scene(), this.camera);
     this.resize();
     window.addEventListener('resize', this.resize);
     window.addEventListener('keydown', this.kd); window.addEventListener('keyup', this.ku);
@@ -109,8 +115,12 @@ export class Engine implements EngineAPI {
 
   /* ---------- scene lifecycle ---------- */
   private owned(): THREE.Object3D[] { return [this.mine.root, this.them.root, this.shadows.mesh, this.sparks.points, this.hearts.points, this.tether, ...this.pets.map((p) => p.mesh)]; }
+  private post: Post | null = null; private slowFor = 0; private sunW = new THREE.Vector3();
   private mount(s: SceneAPI) {
     this.cur = s;
+    this.post?.setScene(s.scene);
+    this.shadows.mesh.visible = !Q.shadows;                   // real shadows replace the blob shadows on high
+    (s as any).captureImpostors?.(this.renderer, this.camera);
     s.setWorld(this.world, this);
     s.scene.add(...this.owned());
     const [x, y, z] = s.spawn(this.me);
@@ -176,6 +186,7 @@ export class Engine implements EngineAPI {
   private resize = () => {
     const c = this.o.canvas, w = c.clientWidth || innerWidth, h = c.clientHeight || innerHeight;
     this.renderer.setPixelRatio(this.dpr); this.renderer.setSize(w, h, false);
+    this.post?.setSize(w, h, this.dpr);
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
   };
 
@@ -315,6 +326,8 @@ export class Engine implements EngineAPI {
     this.patch({}, { [`stats.pet_${id}`]: 1 });
   }
 
+  /** colour grade for the zone you're in (biome, house, night) */
+  grade(name: GradeName) { this.post?.setGrade(name); }
   /** send a raw act to the partner (craft-together prompts) */
   sendAct = (k: string, d: any) => this.net.act({ k, t: Date.now(), d });
   /* small read-only hooks (used by the local solo-test bot) */
@@ -367,13 +380,21 @@ export class Engine implements EngineAPI {
     if (on && !el) { const d = document.createElement('div'); d.className = 'speaking'; d.textContent = '🎙️'; this.o.overlay.appendChild(d); this.speakEl[who] = d; }
     if (!on && el) { el.remove(); delete this.speakEl[who]; }
   }
+  /** object pooling for the floating DOM labels: finished popups and bubbles are parked and reused, not recreated */
+  private pool: Record<string, HTMLDivElement[]> = { bubble: [], popup: [] };
+  private take(cls: 'bubble' | 'popup') {
+    const el = this.pool[cls].pop() ?? Object.assign(document.createElement('div'), { className: cls });
+    el.style.display = ''; el.style.opacity = '1'; if (!el.parentNode) this.o.overlay.appendChild(el);
+    return el;
+  }
+  private park(cls: 'bubble' | 'popup', el: HTMLDivElement) { el.style.display = 'none'; if (this.pool[cls].length < 24) this.pool[cls].push(el); else el.remove(); }
   private bubble(who: Who, text: string) {
-    const el = document.createElement('div'); el.className = 'bubble'; el.textContent = text;
-    this.o.overlay.appendChild(el); this.bubbles.push({ el, who, until: performance.now() + 4200 });
+    const el = this.take('bubble'); el.textContent = text;
+    this.bubbles.push({ el, who, until: performance.now() + 4200 });
   }
   private popup(text: string, x: number, y: number, z: number, html = false) {
-    const el = document.createElement('div'); el.className = 'popup'; if (html) el.innerHTML = text; else el.textContent = text;
-    this.o.overlay.appendChild(el); this.pops.push({ el, x, y, z, t: 0 });
+    const el = this.take('popup'); if (html) el.innerHTML = text; else el.textContent = text;
+    this.pops.push({ el, x, y, z, t: 0 });
   }
   private project(x: number, y: number, z: number) {
     this.v2.set(x, y, z).project(this.camera);
@@ -392,12 +413,24 @@ export class Engine implements EngineAPI {
     this.t += dt;
     this.step(dt, now);
     this.renderer.info.reset();
-    this.renderer.render(this.cur.scene, this.camera);
+    if (this.post) this.post.render(dt, this.sunW); else this.renderer.render(this.cur.scene, this.camera);
     this.hudT += dt;
     if (this.hudT > 0.12) { this.hudT = 0; this.emitHud(); }
   };
 
   private adapt() {
+    // already at the lowest resolution and still slow for ~6 s: drop the heavy effects now and a whole tier next time
+    if (this.fps < 40 && this.dpr <= 1 && Q.tier !== 'low' && tierPref() === 'auto' && (this.slowFor += 1) >= 4) {
+      this.slowFor = 0; const next = lower(Q.tier); rememberDown(next);
+      if (Q.tier === 'high') {
+        Q.shadows = Q.reflections = Q.shafts = false; Q.tier = 'medium';
+        this.renderer.shadowMap.enabled = false; const L = this.cur.scene.userData.light; if (L?.sun) L.sun.castShadow = false;
+        this.post?.disableHeavy(); this.shadows.mesh.visible = true;
+      } else { this.post?.dispose(); this.post = null; Q.post = Q.bloom = false; Q.tier = 'low'; }
+      console.info('[gfx] stepped down to', Q.tier);
+      return;
+    }
+    if (this.fps >= 40) this.slowFor = 0;
     if (this.fps < 52 && this.dpr > 1) { this.dpr = Math.max(1, this.dpr - 0.25); this.goodFor = 0; this.resize(); }
     else if (this.fps >= 58 && this.dpr < this.maxDpr) { if ((this.goodFor += 1) > 5) { this.dpr = Math.min(this.maxDpr, this.dpr + 0.25); this.goodFor = 0; this.resize(); } }
   }
@@ -555,6 +588,14 @@ export class Engine implements EngineAPI {
     this.camera.position.copy(this.camTarget).add(this.camOff);
     if (this.shakeA > 0.001) { this.camera.position.x += (Math.random() - 0.5) * this.shakeA; this.camera.position.y += (Math.random() - 0.5) * this.shakeA; this.shakeA *= Math.exp(-14 * dt); }
     this.camera.lookAt(this.camTarget);
+    LIGHT.caustT.value = this.t;
+    const L = S.scene.userData.light as { sun: THREE.DirectionalLight } | null;
+    if (L?.sun) {
+      const snap = 34 / Q.shadowSize, tx = Math.round(this.camTarget.x / snap) * snap, tz = Math.round(this.camTarget.z / snap) * snap;
+      L.sun.target.position.set(tx, this.camTarget.y, tz); L.sun.position.copy(L.sun.target.position).addScaledVector(LIGHT.sunDir.value, 40);
+      L.sun.target.updateMatrixWorld();
+    }
+    this.sunW.copy(this.camTarget).addScaledVector(LIGHT.sunDir.value, 120);
     // see-through hole around me (canopies/pillars in front dissolve)
     this.camera.updateMatrixWorld();
     this.v2.set(P.x, P.y + 0.85, P.z).project(this.camera);
@@ -563,7 +604,7 @@ export class Engine implements EngineAPI {
     // DOM overlays
     const tnow = performance.now();
     this.bubbles = this.bubbles.filter((b) => {
-      if (tnow > b.until) { b.el.remove(); return false; }
+      if (tnow > b.until) { this.park('bubble', b.el); return false; }
       const pos = b.who === this.me ? P : this.pPos, [sx, sy] = this.project(pos.x, pos.y + 2.4, pos.z);
       b.el.style.transform = `translate(${sx}px, ${sy}px) translate(-50%, -100%)`;
       b.el.style.opacity = b.who === this.me || sameScene ? '1' : '0';
@@ -575,7 +616,7 @@ export class Engine implements EngineAPI {
       el.style.transform = `translate(${sx}px, ${sy}px) translate(-50%, -100%)`; el.style.opacity = w === this.me || sameScene ? '1' : '0';
     }
     this.pops = this.pops.filter((p) => {
-      p.t += dt; if (p.t > 1.3) { p.el.remove(); return false; }
+      p.t += dt; if (p.t > 1.3) { this.park('popup', p.el); return false; }
       const [sx, sy] = this.project(p.x, p.y + p.t * 1.2, p.z);
       p.el.style.transform = `translate(${sx}px, ${sy}px) translate(-50%, -50%) scale(${1 + Math.min(p.t * 4, 0.3)})`; p.el.style.opacity = String(1 - Math.max(0, p.t - 0.8) * 2);
       return true;
@@ -652,7 +693,7 @@ export class Engine implements EngineAPI {
       ctx: c ? { label: c.label, icon: c.icon, tint: c.id.startsWith('held:') && !['held:gift', 'held:hammer', 'held:brush'].includes(c.id) ? item(this.heldId).tint : undefined,
         locked: (c.needs && !this.toolFor(c.needs)) || (c.minTier && c.tool && this.tier(c.tool) < c.minTier) ? '🔒' : undefined } : null,
       love: Math.round(this.love * 100) / 100, near: this.them.root.visible && Math.hypot(this.pPos.x - this.player.x, this.pPos.z - this.player.z) < 2.8,
-      scene: this.cur.kind, holding: !!this.holdingWho, partnerScene, fps: this.fps, calls: this.renderer.info.render.calls, link: this.net.mode, dpr: this.dpr,
+      scene: this.cur.kind, holding: !!this.holdingWho, partnerScene, fps: this.fps, calls: this.renderer.info.render.calls, link: this.net.mode, dpr: this.dpr, tier: Q.tier,
       synergy: this.synergy() > 1, moment: !!this.moment,
       biome: this.cur instanceof Overworld ? this.cur.biome : null, held: this.heldId,
       buffs: this.buffs.filter((b) => b.until > performance.now()).map((b) => ({ b: b.b, left: Math.ceil((b.until - performance.now()) / 10000) * 10 })),
@@ -671,8 +712,9 @@ export class Engine implements EngineAPI {
     this.cur.dispose(); this.mine.dispose(); this.them.dispose();
     this.pets.forEach((p) => p.mesh.geometry.dispose());
     [this.sparks.points, this.hearts.points, this.tether, this.shadows.mesh].forEach((o: any) => { o.geometry.dispose(); o.material.dispose(); });
-    this.bubbles.forEach((b) => b.el.remove()); this.pops.forEach((p) => p.el.remove()); Object.values(this.speakEl).forEach((e) => e?.remove());
+    this.bubbles.forEach((b) => b.el.remove()); this.pops.forEach((p) => p.el.remove()); Object.values(this.pool).flat().forEach((e) => e.remove()); Object.values(this.speakEl).forEach((e) => e?.remove());
     this.parcels.forEach((p) => p.mesh.geometry.dispose());
+    this.post?.dispose();
     this.renderer.dispose(); this.renderer.forceContextLoss();
   }
 }
