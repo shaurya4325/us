@@ -12,8 +12,11 @@ export async function launch(w = 844, h = 390) {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'us-test-'));
   const proc = spawn(CHROME, ['--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, `--window-size=${w},${h}`, '--hide-scrollbars', '--no-first-run',
     '--autoplay-policy=no-user-gesture-required', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', 'about:blank'], { stdio: 'ignore' });
+  // never leave a hidden browser or its profile behind, even when a test crashes or is stopped
+  const clean = () => { try { proc.kill(); } catch { /* */ } try { fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* */ } };
+  process.once('exit', clean); for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.once(s, () => process.exit(1));
   let ver;
-  for (let i = 0; i < 60 && !ver; i++) { await sleep(250); try { ver = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json(); } catch { /* */ } }
+  for (let i = 0; i < 160 && !ver; i++) { await sleep(250); try { ver = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json(); } catch { /* */ } }
   const browser = await connect(ver.webSocketDebuggerUrl);
   return {
     async page(url) {

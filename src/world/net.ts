@@ -15,7 +15,7 @@ export class Net {
   mode: 'p2p' | 'cloud' = 'cloud';
   private pc: RTCPeerConnection | null = null; private ch: RTCDataChannel | null = null;
   private sid = ''; private unsubs: (() => void)[] = []; private lastCloud = 0; private lastSent = '';
-  private retry: any = null; private dead = false; private seenActs = new Set<string>();
+  private retry: any = null; private dead = false; private seenActs = new Set<string>(); private recent: Act[] = [];
 
   constructor(private base: string, private me: Who) {
     const partner = me === 'shaurya' ? 'arushi' : 'shaurya';
@@ -23,7 +23,8 @@ export class Net {
     this.unsubs.push(watchDoc(`${base}/live/${partner}`, (d) => {
       if (!d) return;
       if (this.mode === 'cloud' && d.snap && Date.now() - d.snap.t < 15_000) this.onSnap(d.snap);
-      if (d.act && Date.now() - d.act.t < 8000) this.gotAct(d.act);
+      // the last few actions travel together: two in quick succession can reach us as one change of the document
+      for (const a of (Array.isArray(d.acts) ? d.acts : [d.act]) as Act[]) if (a && Date.now() - a.t < 8000) this.gotAct(a);
     }));
     this.unsubs.push(watchDoc(`${base}/rtc/session`, (d) => this.signal(d)));
     if (me === 'shaurya') this.offer();
@@ -33,8 +34,8 @@ export class Net {
 
   private wire(ch: RTCDataChannel) {
     this.ch = ch;
-    ch.onopen = () => { this.mode = 'p2p'; console.info('[net] p2p open'); };
-    ch.onclose = () => { this.mode = 'cloud'; if (this.me === 'shaurya' && !this.dead) this.offerSoon(); };
+    ch.onopen = () => { if (this.ch !== ch) return; this.mode = 'p2p'; console.info('[net] p2p open'); };
+    ch.onclose = () => { if (this.ch !== ch) return; this.mode = 'cloud'; if (this.me === 'shaurya' && !this.dead) this.offerSoon(); };
     ch.onmessage = (e) => { try { const m: Msg = JSON.parse(e.data); if (m.snap) this.onSnap(m.snap); if (m.act) this.gotAct(m.act); } catch { /* */ } };
   }
 
@@ -55,6 +56,7 @@ export class Net {
       pc.onconnectionstatechange = () => { if (['failed', 'disconnected'].includes(pc.connectionState)) { this.mode = 'cloud'; this.offerSoon(); } };
       await pc.setLocalDescription(await pc.createOffer());
       await this.gather(pc);
+      if (this.dead || this.pc !== pc) return;
       this.sid = Math.random().toString(36).slice(2, 10);
       await setDoc(`${this.base}/rtc/session`, { sid: this.sid, offer: pc.localDescription?.sdp ?? '', answer: '', at: Date.now() }, false);
       this.offerSoon(25_000);
@@ -66,18 +68,21 @@ export class Net {
     if (!d || this.dead) return;
     try {
       if (this.me === 'shaurya') {
-        if (d.sid === this.sid && d.answer && this.pc && this.pc.signalingState === 'have-local-offer') await this.pc.setRemoteDescription({ type: 'answer', sdp: d.answer });
+        if (d.sid === this.sid && d.answer && (!d.asid || d.asid === d.sid) && this.pc && this.pc.signalingState === 'have-local-offer') await this.pc.setRemoteDescription({ type: 'answer', sdp: d.answer });
         return;
       }
-      if (!d.offer || d.answer || d.sid === this.sid || Date.now() - d.at > 60_000) return;
+      if (!d.offer || (d.answer && (!d.asid || d.asid === d.sid)) || d.sid === this.sid || Date.now() - d.at > 60_000) return;
       this.sid = d.sid;
       this.pc?.close();
       const pc = (this.pc = new RTCPeerConnection(ICE));
       pc.ondatachannel = (e) => this.wire(e.channel);
+      // link lost: listen to (and use) the cloud again until the next offer arrives
+      pc.onconnectionstatechange = () => { if (this.pc !== pc) return; const st = pc.connectionState; if (st === 'failed' || st === 'disconnected') this.mode = 'cloud'; else if (st === 'connected' && this.ch?.readyState === 'open') this.mode = 'p2p'; };
       await pc.setRemoteDescription({ type: 'offer', sdp: d.offer });
       await pc.setLocalDescription(await pc.createAnswer());
       await this.gather(pc);
-      await setDoc(`${this.base}/rtc/session`, { answer: pc.localDescription?.sdp ?? '' });
+      if (this.dead || this.pc !== pc) return;                 // a newer offer came in meanwhile: this answer belongs to nobody
+      await setDoc(`${this.base}/rtc/session`, { answer: pc.localDescription?.sdp ?? '', asid: d.sid });
     } catch (e) { console.warn('[net] signal', e); }
   }
 
@@ -91,7 +96,8 @@ export class Net {
   }
   act(a: Act) {
     if (this.ch?.readyState === 'open') this.ch.send(JSON.stringify({ act: a }));
-    setDoc(`${this.base}/live/${this.me}`, { act: a });
+    this.recent = [...this.recent.filter((x) => a.t - x.t < 8000), a].slice(-8);
+    setDoc(`${this.base}/live/${this.me}`, { act: a, acts: this.recent });
   }
   /** fast and forgettable (ball kicks): only on the direct link, never through the cloud */
   quick(a: Act) { if (this.ch?.readyState === 'open') this.ch.send(JSON.stringify({ act: a })); }

@@ -22,7 +22,7 @@ export class VoiceLink {
   private remote = new Audio(); private ac: AudioContext | null = null; private meter: any = null;
   private localAn: AnalyserNode | null = null; private remoteAn: AnalyserNode | null = null;
   private mode: VoiceMode = 'off'; private pressing = false; private muted = false;
-  private rec: MediaRecorder | null = null; private chunks: Blob[] = [];
+  private rec: MediaRecorder | null = null; private chunks: Blob[] = []; private linkLost = false;
 
   constructor(private path: string, private me: Who) {
     this.remote.autoplay = true; (this.remote as any).playsInline = true;
@@ -32,12 +32,13 @@ export class VoiceLink {
   }
 
   /* ---------- connection (Shaurya offers, Arushi answers; one sendrecv audio transceiver, tracks swapped in later) ---------- */
-  private set(p: Partial<VoiceState>) { const n = { ...this.state, ...p }; if (JSON.stringify(n) !== JSON.stringify(this.state)) { this.state = n; this.onState(n); } }
+  private set(p: Partial<VoiceState>) { const n = { ...this.state, ...p }; if (JSON.stringify(n) !== JSON.stringify(this.state)) { if (n.link !== 'live') this.linkLost = true; this.state = n; this.onState(n); } }
   private fresh() {
     this.pc?.close();
     const pc = (this.pc = new RTCPeerConnection(ICE));
     pc.ontrack = (e) => { const s = e.streams[0] ?? new MediaStream([e.track]); this.remote.srcObject = s; this.remote.play().catch(() => {}); this.hookRemote(s); };
     pc.onconnectionstatechange = () => {
+      if (this.pc !== pc) return;
       const st = pc.connectionState;
       if (st === 'connected') this.set({ link: 'live' });
       else if (st === 'failed' || st === 'disconnected') { this.set({ link: 'failed' }); if (this.me === 'shaurya') this.offerSoon(); }
@@ -59,6 +60,7 @@ export class VoiceLink {
       await this.attach();
       await pc.setLocalDescription(await pc.createOffer());
       await this.gather(pc);
+      if (this.dead || this.pc !== pc) return;
       this.sid = Math.random().toString(36).slice(2, 10);
       await setDoc(this.path, { sid: this.sid, offer: pc.localDescription?.sdp ?? '', answer: '', at: Date.now() }, false);
       this.offerSoon(25_000);
@@ -69,10 +71,10 @@ export class VoiceLink {
     if (!d || this.dead) return;
     try {
       if (this.me === 'shaurya') {
-        if (d.sid === this.sid && d.answer && this.pc?.signalingState === 'have-local-offer') await this.pc.setRemoteDescription({ type: 'answer', sdp: d.answer });
+        if (d.sid === this.sid && d.answer && (!d.asid || d.asid === d.sid) && this.pc?.signalingState === 'have-local-offer') await this.pc.setRemoteDescription({ type: 'answer', sdp: d.answer });
         return;
       }
-      if (!d.offer || d.answer || d.sid === this.sid || Date.now() - d.at > 60_000) return;
+      if (!d.offer || (d.answer && (!d.asid || d.asid === d.sid)) || d.sid === this.sid || Date.now() - d.at > 60_000) return;
       this.sid = d.sid;
       const pc = this.fresh(); this.set({ link: 'connecting' });
       await pc.setRemoteDescription({ type: 'offer', sdp: d.offer });
@@ -80,7 +82,8 @@ export class VoiceLink {
       await this.attach();
       await pc.setLocalDescription(await pc.createAnswer());
       await this.gather(pc);
-      await setDoc(this.path, { answer: pc.localDescription?.sdp ?? '' });
+      if (this.dead || this.pc !== pc) return;                 // a newer offer came in meanwhile: this answer belongs to nobody
+      await setDoc(this.path, { answer: pc.localDescription?.sdp ?? '', asid: d.sid });
     } catch (e) { console.warn('[voice] signal', e); }
   }
   /** put the current mic track (or nothing) on the audio sender — no renegotiation needed */
@@ -90,14 +93,29 @@ export class VoiceLink {
   }
 
   /* ---------- mic & modes ---------- */
-  private async mic() {
-    if (this.track && this.track.readyState === 'live') return true;
+  private opening: Promise<boolean> | null = null;
+  private mic(): Promise<boolean> {
+    if (this.track?.readyState === 'live') return Promise.resolve(true);
+    return (this.opening ??= this.openMic().finally(() => { this.opening = null; }));
+  }
+  private async openMic() {
     try {
-      this.stream = await navigator.mediaDevices.getUserMedia(MIC);
-      this.track = this.stream.getAudioTracks()[0];
-      this.hookLocal(this.stream); this.set({ mic: 'ready' });
+      const stream = await navigator.mediaDevices.getUserMedia(MIC), track = stream.getAudioTracks()[0];
+      if (this.dead || this.mode === 'off') { stream.getTracks().forEach((t) => t.stop()); return false; }   // left or switched off while the phone was asking
+      this.stream = stream; this.track = track;
+      track.onended = () => { if (this.track === track) this.reopen(); };
+      this.hookLocal(stream); this.set({ mic: 'ready' });
       return true;
     } catch (e) { console.warn('[voice] mic', e); this.set({ mic: 'blocked' }); return false; }
+  }
+  /** the microphone went away by itself (headset unplugged, a phone call, the audio service restarted): take it again */
+  private async reopen() {
+    console.warn('[voice] microphone stopped, opening it again');
+    for (const wait of [300, 1500, 4000, 8000]) {
+      await new Promise((r) => setTimeout(r, wait));
+      if (this.dead || this.mode === 'off') return;
+      if (await this.mic()) { this.apply(); await this.attach(); return; }
+    }
   }
   private apply() { if (this.track) this.track.enabled = this.mode === 'open' ? !this.muted : this.mode === 'ptt' ? this.pressing : false; }
   async setMode(m: VoiceMode) {
@@ -108,11 +126,13 @@ export class VoiceLink {
     return true;
   }
   setMuted(m: boolean) { this.muted = m; this.apply(); }
-  /** push-to-talk: hold. Over a direct link this opens the mic; without one it records a walkie-talkie clip */
+  /** push-to-talk: hold. Over a direct link this opens the mic. The words are recorded as well, so if the link is missing
+   *  or drops while you hold, they still arrive as a walkie-talkie clip; with a good link the recording is thrown away */
   press(on: boolean) {
     this.pressing = on; this.apply();
-    if (this.state.link === 'live' || !this.stream) return;
-    if (on && !this.rec) {
+    if (!on || !this.stream) return;
+    this.linkLost = this.state.link !== 'live';
+    if (!this.rec) {
       try {
         this.chunks = []; this.rec = new MediaRecorder(this.stream, { audioBitsPerSecond: 24000 });
         this.rec.ondataavailable = (e) => this.chunks.push(e.data); this.rec.start();
@@ -124,6 +144,7 @@ export class VoiceLink {
   async endClip(): Promise<string | null> {
     const r = this.rec; this.rec = null;
     if (!r) return null;
+    if (!this.linkLost && this.state.link === 'live') { if (r.state === 'recording') r.stop(); return null; }
     return new Promise((ok) => {
       r.onstop = () => {
         const blob = new Blob(this.chunks, { type: r.mimeType || 'audio/webm' });
