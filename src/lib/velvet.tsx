@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { PushNotifications } from '@capacitor/push-notifications';
 import { other, nameOf, type Who } from '../config/people';
 import { moodById, type MoodId } from '../config/moodPhotos';
+import { heardBeat, local } from './clock';
 import { addTo, setDoc, watchCol, watchDoc, getStatus, onStatus, FB, ROOT, type Doc, type SyncStatus } from './sync';
 import { buzz, notify, PATTERNS, sfx, native, nativePrefs, askNotifyPermission, type Sfx } from './fx';
 
@@ -86,8 +87,14 @@ export function VelvetProvider({ s, children }: { s: Session; children: ReactNod
 
   useEffect(() => onStatus(setStatus), []);
   useEffect(() => {
-    const u1 = watchDoc(`${base}/state/shaurya`, (d) => setStates((p) => ({ ...p, shaurya: d ?? {} })));
-    const u2 = watchDoc(`${base}/state/arushi`, (d) => setStates((p) => ({ ...p, arushi: d ?? {} })));
+    // the partner's times are turned into this device's time once, here
+    const mine = (w: Who, d: Doc | null): PersonState => {
+      if (!d || w === me) return d ?? {};
+      heardBeat(d.lastSeen);
+      return { ...d, ...(d.lastSeen ? { lastSeen: local(d.lastSeen) } : {}), ...(d.since ? { since: local(d.since) } : {}) };
+    };
+    const u1 = watchDoc(`${base}/state/shaurya`, (d) => setStates((p) => ({ ...p, shaurya: mine('shaurya', d) })));
+    const u2 = watchDoc(`${base}/state/arushi`, (d) => setStates((p) => ({ ...p, arushi: mine('arushi', d) })));
     const u3 = watchCol(`${base}/events`, 80, (rows) => setEvents(rows as Ev[]));
     return () => { u1(); u2(); u3(); };
   }, [base]);

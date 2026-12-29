@@ -1,5 +1,6 @@
 // Live co-op link: a direct WebRTC data channel between the two phones (10 Hz, no server),
 // signalled through the room's Firestore doc. Falls back to a throttled Firestore doc if P2P can't connect.
+import { age } from '../lib/clock';
 import { setDoc, watchDoc } from '../lib/sync';
 import type { Who } from '../config/people';
 
@@ -22,9 +23,9 @@ export class Net {
     // cloud fallback channel (also carries actions so nothing is lost)
     this.unsubs.push(watchDoc(`${base}/live/${partner}`, (d) => {
       if (!d) return;
-      if (this.mode === 'cloud' && d.snap && Date.now() - d.snap.t < 15_000) this.onSnap(d.snap);
+      if (this.mode === 'cloud' && d.snap && age(d.snap.t) < 15_000) this.onSnap(d.snap);
       // the last few actions travel together: two in quick succession can reach us as one change of the document
-      for (const a of (Array.isArray(d.acts) ? d.acts : [d.act]) as Act[]) if (a && Date.now() - a.t < 8000) this.gotAct(a);
+      for (const a of (Array.isArray(d.acts) ? d.acts : [d.act]) as Act[]) if (a && age(a.t) < 8000) this.gotAct(a);
     }));
     this.unsubs.push(watchDoc(`${base}/rtc/session`, (d) => this.signal(d)));
     if (me === 'shaurya') this.offer();
@@ -71,7 +72,7 @@ export class Net {
         if (d.sid === this.sid && d.answer && (!d.asid || d.asid === d.sid) && this.pc && this.pc.signalingState === 'have-local-offer') await this.pc.setRemoteDescription({ type: 'answer', sdp: d.answer });
         return;
       }
-      if (!d.offer || (d.answer && (!d.asid || d.asid === d.sid)) || d.sid === this.sid || Date.now() - d.at > 60_000) return;
+      if (!d.offer || (d.answer && (!d.asid || d.asid === d.sid)) || d.sid === this.sid || age(d.at) > 60_000) return;
       this.sid = d.sid;
       this.pc?.close();
       const pc = (this.pc = new RTCPeerConnection(ICE));

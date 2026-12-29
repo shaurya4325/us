@@ -4,6 +4,7 @@
 //   • always-on:    the mic stays open (with a mute toggle); echo cancellation + noise suppression are on
 // If the phones can't reach each other directly, push-to-talk still works as short walkie-talkie clips sent through
 // Firebase (they play automatically on the other phone).
+import { age } from './clock';
 import { setDoc, watchDoc } from './sync';
 import type { Who } from '../config/people';
 
@@ -74,7 +75,7 @@ export class VoiceLink {
         if (d.sid === this.sid && d.answer && (!d.asid || d.asid === d.sid) && this.pc?.signalingState === 'have-local-offer') await this.pc.setRemoteDescription({ type: 'answer', sdp: d.answer });
         return;
       }
-      if (!d.offer || (d.answer && (!d.asid || d.asid === d.sid)) || d.sid === this.sid || Date.now() - d.at > 60_000) return;
+      if (!d.offer || (d.answer && (!d.asid || d.asid === d.sid)) || d.sid === this.sid || age(d.at) > 60_000) return;
       this.sid = d.sid;
       const pc = this.fresh(); this.set({ link: 'connecting' });
       await pc.setRemoteDescription({ type: 'offer', sdp: d.offer });

@@ -86,7 +86,7 @@ function Home({ onLeave }: { onLeave: () => void }) {
       if (phase === 'gate') {
         // both phones compute the same start moment from the two presence timestamps
         let at = Math.max(states[me].since ?? 0, states[partner].since ?? 0) + 3500;
-        if (Date.now() > at + 1500) at = Date.now() + 3000;
+        if (at - Date.now() < 1500 || at - Date.now() > 5000) at = Date.now() + 3000;   // always long enough to see the countdown
         setStartAt(at); setPhase('countdown');
       }
       return;
