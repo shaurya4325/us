@@ -6,6 +6,7 @@ import {
   BIOMES, BIOME_IDS, FOOTBRIDGES, KNOLL, LAGOON, POND, PLOT, SHRINE, SKY, STREAM, TIDE_POOLS, WATER,
   biomeAt, heightAt, landInfo, sampleTerrain, waterAt, type BiomeId,
 } from '../data/biomes';
+import { InstanceCuller, inView, upload } from './cull';
 import { ACTIVITIES } from '../data/activities';
 import { Kit, LIGHT, basic, cloudMat, driftField, inject, mat, pbr, petalTex, rand, seeThrough, softDot, waterMaterial, windy } from './gfx';
 import { Q } from './quality';
@@ -205,7 +206,7 @@ export class BiomeStreamer {
   private grassMesh: THREE.Mesh | null = null; private grassC = { value: new THREE.Vector2() };
   private buildGrass(scene: THREE.Scene) {
     // a tuft: slim curved blades, dark at the root and light at the tip, lit like the ground they grow from
-    const tuft = new Kit(), rg = rand(31), gp: number[] = [], gn: number[] = [], N = Q.tier === 'high' ? 9 : 6;
+    const tuft = new Kit(), rg = rand(31), gp: number[] = [], gn: number[] = [], N = Q.blades;
     for (let k = 0; k < N; k++) {
       const a = k * 2.4, ox = Math.cos(a) * (0.02 + rg() * 0.16), oz = Math.sin(a) * (0.02 + rg() * 0.16), h = 0.13 + rg() * 0.15, w = 0.011 + rg() * 0.006, f = a + rg() * 2, bend = 0.05 + rg() * 0.1, px = Math.cos(f), pz = Math.sin(f);
       const at = (t: number, s: number) => { const ww = w * (1 - t * t) * s, l = bend * t * t; return [ox - pz * ww + px * l, h * t * (1 - 0.18 * t), oz + px * ww + pz * l]; };
@@ -213,17 +214,16 @@ export class BiomeStreamer {
     }
     const tg = new THREE.BufferGeometry(); tg.setAttribute('position', new THREE.Float32BufferAttribute(gp, 3)); tg.setAttribute('normal', new THREE.Float32BufferAttribute(gn, 3)); tuft.add(tg, 0xffffff);
     const geo = new THREE.InstancedBufferGeometry().copy(tuft.build() as any) as THREE.InstancedBufferGeometry;
-    geo.instanceCount = GRID * GRID;
+    geo.setAttribute('aCell', new THREE.InstancedBufferAttribute(new Int8Array(GRID * GRID * 2), 2)); geo.instanceCount = 0; this.grassGeo = geo;
     const F = grassField(), A: THREE.Vector3[] = [], Bc: THREE.Vector3[] = [], c = new THREE.Color();
     for (const id of BIOME_IDS) { const [h, sat, l] = BIOMES[id].tuft; c.setHSL(h, sat, l); A.push(new THREE.Vector3(c.r, c.g, c.b)); c.setHSL(h + 0.03, sat, l + 0.14); Bc.push(new THREE.Vector3(c.r, c.g, c.b)); }
     const m = inject(pbr('foliage', { roughness: 0.9, side: THREE.DoubleSide }), 'gpugrass', (sh) => {
       Object.assign(sh.uniforms, { uField: { value: F }, uRect: { value: new THREE.Vector4(FX0, FZ0, FW, FH) }, uCenter: this.grassC, uGA: { value: A }, uGB: { value: Bc }, uGT: this.uTime });
-      sh.vertexShader = `uniform sampler2D uField; uniform vec4 uRect; uniform vec2 uCenter; uniform vec3 uGA[${BIOME_IDS.length}]; uniform vec3 uGB[${BIOME_IDS.length}]; uniform float uGT;
+      sh.vertexShader = `uniform sampler2D uField; uniform vec4 uRect; uniform vec2 uCenter; uniform vec3 uGA[${BIOME_IDS.length}]; uniform vec3 uGB[${BIOME_IDS.length}]; uniform float uGT; attribute vec2 aCell;
         float gh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         vec2 gCell; vec4 gF;
 ` + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
-        { float gx = float(gl_InstanceID % ${GRID}), gz = float(gl_InstanceID / ${GRID});
-          gCell = floor(uCenter / ${SP.toFixed(2)}) + vec2(gx, gz) - ${(GRID / 2).toFixed(1)};
+        { gCell = floor(uCenter / ${SP.toFixed(2)}) + aCell;
           vec2 wp = (gCell + vec2(gh(gCell), gh(gCell + 17.3))) * ${SP.toFixed(2)};
           vec2 fuv = (wp - uRect.xy) / uRect.zw;
           gF = texture2D(uField, fuv);
@@ -241,8 +241,30 @@ export class BiomeStreamer {
     const mesh = new THREE.Mesh(geo, m); mesh.frustumCulled = false; mesh.renderOrder = 0;
     scene.add(mesh); this.grassMesh = mesh;
   }
+  /** which grass cells the camera can see: worked out once per screen shape and put first in the buffer, so normal play
+   *  draws only those; cutscenes (any camera angle) draw the whole patch */
+  private grassGeo: THREE.InstancedBufferGeometry | null = null; private grassSeen = 0; private grassAll = 0; private grassKey = '';
+  private sortGrass(cam: THREE.PerspectiveCamera, target: THREE.Vector3) {
+    const key = `${cam.aspect.toFixed(2)}:${Math.round(cam.position.distanceTo(target))}`; if (key === this.grassKey || !this.grassGeo) return; this.grassKey = key;
+    const f = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorld.clone().invert())), s = new THREE.Sphere(new THREE.Vector3(), 1), seen: number[] = [], rest: number[] = [], r = rand(77);
+    for (let j = 0; j < GRID; j++) for (let i = 0; i < GRID; i++) {
+      if (r() > Q.grass) continue;
+      const x = i - GRID / 2, z = j - GRID / 2;
+      ([-2.2, 0, 1.6].some((dy) => { s.center.set(target.x + x * SP, target.y - 0.6 + dy, target.z + z * SP); return f.intersectsSphere(s); }) ? seen : rest).push(x, z);
+    }
+    const a = this.grassGeo.attributes.aCell as THREE.InstancedBufferAttribute; (a.array as Int8Array).set([...seen, ...rest]); a.needsUpdate = true;
+    this.grassSeen = seen.length / 2; this.grassAll = (seen.length + rest.length) / 2;
+  }
+  private culler = new InstanceCuller();
+  /** after the camera moved: grass follows it, off-screen instances are dropped */
+  view(cam: THREE.PerspectiveCamera, target: THREE.Vector3, scene: boolean, moved: boolean) {
+    this.grassC.value.set(target.x, target.z);
+    if (!scene) this.sortGrass(cam, target);
+    if (this.grassGeo) this.grassGeo.instanceCount = scene ? this.grassAll : this.grassSeen;
+    if (moved) this.culler.run();
+  }
   private flowers(id: BiomeId, n: number, seed: number, cols: number[], ok?: (x: number, z: number, h: number) => boolean, glow = 0.22) {
-    const fl = new Kit().cyl(0.012, 0.012, 0.22, 0x5aa86a).ball(0.06, 0xffffff, 0, 0.24, 0, 1, 0.7, 1, 0).build();
+    const fl = new Kit().cyl(0.012, 0.012, 0.22, 0x5aa86a, 0, 0, 0, 4).ball(0.06, 0xffffff, 0, 0.24, 0, 1, 0.7, 1, 0).build();
     const pts = scatter(`flower:${id}`, id, n, seed, ok), cnt = pts.length / 3;
     const mesh = new THREE.InstancedMesh(fl, windy(mat(), this.uTime, 0.25), Math.max(1, cnt)), r = rand(seed + 2), c = new THREE.Color();
     const gp: number[] = [], gc: number[] = [];
@@ -252,7 +274,7 @@ export class BiomeStreamer {
       mesh.setMatrixAt(i, this.m4); mesh.setColorAt(i, c.set(fc));
       if (r() < glow) { gp.push(x, y + 0.3 * s, z); c.set(fc); gc.push(c.r, c.g, c.b); }
     }
-    mesh.count = cnt; this.groups[id].add(mesh);
+    mesh.count = cnt; this.groups[id].add(mesh); if (cnt) this.culler.add(mesh, 0.4);
     if (gp.length) {
       const gg = new THREE.BufferGeometry();
       gg.setAttribute('position', new THREE.Float32BufferAttribute(gp, 3)); gg.setAttribute('color', new THREE.Float32BufferAttribute(gc, 3));
@@ -369,7 +391,7 @@ export class BiomeStreamer {
       this.m4.compose(this.v.set(mp[i * 3], mp[i * 3 + 1], mp[i * 3 + 2]), this.q.identity(), this.s3.setScalar(s));
       mm.setMatrixAt(i, this.m4); mm.setColorAt(i, c.set([0x6ff0ff, 0x9ad8ff, 0xb6a6ff, 0x7fffd4][i % 4]));
     }
-    mm.count = mc; this.groups.azure.add(mm);
+    mm.count = mc; this.groups.azure.add(mm); if (mc) this.culler.add(mm, 0.4);
     this.groups.azure.add(driftField(260, this.uTime, { x: B.cx, z: B.cz, r: B.r + 1, y0: 0.4, y1: 3.6, colors: [0xbfffff, 0xfff0a0, 0x9ad8ff], size: 0.2, speed: 0.7, mode: 2, additive: true }));
     this.groups.azure.add(driftField(34, this.uTime, { x: B.cx, z: B.cz, r: B.r, y0: 0.2, y1: 1.0, colors: [0xdfefff, 0xcfe0ff], size: 6, speed: 0.15, mode: 1, opacity: 0.28 }));
     // ancient stone stairways up the knoll + mossy standing stones
@@ -433,7 +455,7 @@ export class BiomeStreamer {
       this.m4.compose(this.v.set(sp[i * 3], sp[i * 3 + 1], sp[i * 3 + 2]), this.q.setFromEuler(this.e.set(0, r() * 6, 0)), this.s3.setScalar(0.8 + r() * 0.8));
       sm.setMatrixAt(i, this.m4); sm.setColorAt(i, c.set([0xffd6e0, 0xfff1e0, 0xffb3a0, 0xe8d6ff][i % 4]));
     }
-    sm.count = sc; this.groups.lagoon.add(sm);
+    sm.count = sc; this.groups.lagoon.add(sm); if (sc) this.culler.add(sm, 0.3);
     const k = new Kit(true);
     for (let i = 0; i < 16; i++) {
       const a = r() * 6.28, d = LAGOON.r + 0.5 + r() * 3, x = LAGOON.x + Math.cos(a) * d, z = LAGOON.z + Math.sin(a) * d, s = 0.25 + r() * 0.35;
@@ -496,13 +518,12 @@ export class BiomeStreamer {
       base.push({ x, y, z, s, p: r() * 6 });
     }
     if (id === 'cliffs') for (let i = 0; i < 22; i++) { const a = (i / 22) * 6.28; base.push({ x: SKY.x + Math.cos(a) * (SKY.r + 2 + r() * 3), y: 1 + r() * 2.5, z: SKY.z + Math.sin(a) * (SKY.r + 2 + r() * 3), s: 1.5 + r() * 2, p: r() * 6 }); }
-    const mesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 2), cloudMat(), Math.max(1, base.length));
+    const mesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, Q.tier === 'low' ? 1 : 2), cloudMat(), Math.max(1, base.length));
     mesh.frustumCulled = false; this.groups[id].add(mesh); this.clouds.push({ mesh, base });
   }
 
   /** stream: show the biome you stand in + neighbours within reach; animate only what is visible */
   update(px: number, pz: number, t: number) {
-    this.grassC.value.set(px, pz);
     if (this.mirrors.length) {                     // only the nearest visible water mirrors the world
       let best = -1, bd = 26;
       this.mirrors.forEach((m, i) => { const d = Math.hypot(px - m.x, pz - m.z); if (this.groups[m.id].visible && d < bd) { bd = d; best = i; } });
@@ -515,12 +536,13 @@ export class BiomeStreamer {
     for (const c of this.chunks) c.visible = Math.hypot(px - c.userData.c[0], pz - c.userData.c[1]) < 52;
     for (const c of this.clouds) {
       if (!c.mesh.parent?.visible) continue;
+      let n = 0;
       for (let i = 0; i < c.base.length; i++) {
-        const b = c.base[i];
+        const b = c.base[i]; if (!inView(b.x, b.y, b.z, b.s * 1.3 + 0.5)) continue;
         this.m4.compose(this.v.set(b.x + Math.sin(t * 0.1 + b.p) * 0.4, b.y + Math.sin(t * 0.35 + b.p) * 0.25, b.z), this.q.identity(), this.s3.set(b.s * 1.25, b.s * 0.75, b.s));
-        c.mesh.setMatrixAt(i, this.m4);
+        c.mesh.setMatrixAt(n++, this.m4);
       }
-      c.mesh.instanceMatrix.needsUpdate = true;
+      upload(c.mesh, n);
     }
     for (const k of this.koi) {
       if (!k.mesh.parent?.visible) continue;

@@ -17,7 +17,8 @@ let gpu = '';
 function strongGpu() {
   const phone = /Android|iPhone|iPad/i.test(navigator.userAgent);
   if (phone) return /Adreno \(TM\) (7[3-9]|8)[0-9]|Mali-G(71[05]|720|9)|Immortalis|Apple/i.test(gpu);
-  return !!gpu && !/UHD Graphics [56]\d\d|HD Graphics [2-6]/i.test(gpu) && (navigator.hardwareConcurrency ?? 4) >= 4;
+  // only separate graphics cards: chips built into the processor (Intel UHD / Iris, Radeon Graphics) run Medium well but not High
+  return /NVIDIA|GeForce|RTX|GTX|Quadro|Radeon (RX|Pro)|Arc\(TM\)|Apple M/i.test(gpu) && (navigator.hardwareConcurrency ?? 4) >= 4;
 }
 function weakGpu() {
   try {
@@ -27,20 +28,22 @@ function weakGpu() {
     gpu = r; g.getExtension('WEBGL_lose_context')?.loseContext();
     if (/swiftshader|llvmpipe|software/i.test(r)) return true;
     if (/Mali-(4|T[0-9]|G3|G5[0-7])|Adreno \(TM\) ([1-5][0-9]{2})|PowerVR|SGX|Vivante/i.test(r)) return true;
+    if (/(^|[^U])HD Graphics|UHD Graphics 6\d\d/i.test(r)) return true;
+    if (/Android/i.test(navigator.userAgent) && !/Adreno \(TM\) (6[1-9]|7|8)\d|Mali-G(5[7-9]|6[18]|7[1-9]|[67]\d\d)|Immortalis|Xclipse/i.test(r)) return true;
     const mem = (navigator as any).deviceMemory as number | undefined;
-    return (mem !== undefined && mem < 3) || (navigator.hardwareConcurrency ?? 8) < 4;
+    return (mem !== undefined && mem <= 4) || (navigator.hardwareConcurrency ?? 8) < 4;
   } catch { return true; }
 }
 
 export interface Quality {
   tier: Tier; pbr: boolean; post: boolean; bloom: boolean; grade: boolean; shafts: boolean; shadows: boolean; reflections: boolean;
-  sss: boolean; caustics: boolean; maps: boolean; shadowSize: number; reflectScale: number; lodNear: number; impostorFar: number;
+  sss: boolean; caustics: boolean; maps: boolean; shadowSize: number; reflectScale: number; lodNear: number; blades: number; grass: number; minDpr: number; maxDpr: number;
 }
 export const Q: Quality = make('medium');
 function make(t: Tier): Quality {
   const hi = t === 'high', med = t !== 'low';
   return { tier: t, pbr: med, post: med, bloom: med, grade: med, shafts: hi, shadows: hi, reflections: hi, sss: med, caustics: med, maps: med,
-    shadowSize: 2048, reflectScale: 0.5, lodNear: med ? 22 : 16, impostorFar: med ? 34 : 26 };
+    shadowSize: 2048, reflectScale: 0.5, lodNear: hi ? 20 : med ? 13 : 8, blades: hi ? 8 : med ? 5 : 3, grass: hi ? 1 : med ? 0.85 : 0.6, minDpr: hi ? 1 : med ? 0.8 : 0.6, maxDpr: hi ? 1.5 : med ? 1.25 : 1 };
 }
 /** decide the tier for this world mount (call before building scenes) */
 export function chooseTier(): Tier {

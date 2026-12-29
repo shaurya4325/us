@@ -6,19 +6,18 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { inject, labelSprite, pbr, sheen } from './gfx';
-import { Q } from './quality';
+import { Q, chooseTier } from './quality';
 import { toolGeo, TIER_HEAD, type Anim } from './chibi';
 import type { Who } from '../config/people';
 import type { ToolId } from './catalog';
 
 type V3 = [number, number, number];
-const models: Partial<Record<Who, THREE.Group>> = {};
-let loading: Promise<void> | null = null;
-/** download both bodies once (they ship inside the app, so this is a local read on the phone) */
+const models: Partial<Record<string, THREE.Group>> = {}, jobs: Partial<Record<string, Promise<void>>> = {};
+/** both bodies, in a light version (about 13k triangles, normal play and weak phones) and the full one for close-ups */
 export function loadCharacters() {
-  return (loading ??= Promise.all((['shaurya', 'arushi'] as Who[]).map(async (w) => {
-    const g = await new GLTFLoader().loadAsync(`${import.meta.env.BASE_URL}models/${w}.glb`); models[w] = g.scene;
-  })).then(() => undefined, (e) => { loading = null; throw e; }));
+  chooseTier();
+  const get = (k: string) => (jobs[k] ??= new GLTFLoader().loadAsync(`${import.meta.env.BASE_URL}models/${k}.glb`).then((g) => { models[k] = g.scene; }, (e) => { delete jobs[k]; throw e; }));
+  return Promise.all(['shaurya', 'arushi'].flatMap((w) => (Q.tier === 'low' ? [`${w}-lo`] : [`${w}-lo`, w])).map(get)).then(() => undefined);
 }
 
 const BONES = ['hips', 'spine', 'chest', 'neck', 'head', 'armL', 'foreL', 'handL', 'armR', 'foreR', 'handR', 'thighL', 'shinL', 'footL', 'thighR', 'shinR', 'footR',
@@ -69,8 +68,8 @@ export class Character {
 
   constructor(who: Who, name: string, color: string) {
     this.girl = who === 'arushi'; this.size = this.girl ? 0.95 : 1;
-    const src = models[who]; if (!src) throw new Error('characters are not loaded yet');
-    const g = this.clone(src); this.body.add(g); this.body.scale.setScalar(this.size); this.root.add(this.body);
+    const src = models[`${who}-lo`]; if (!src) throw new Error('characters are not loaded yet');
+    const g = this.clone(src, Q.tier === 'low' ? null : models[who] ?? null); this.body.add(g); this.body.scale.setScalar(this.size); this.root.add(this.body);
     g.updateMatrixWorld(true);
     const inv = new THREE.Matrix4().copy(this.body.matrixWorld).invert();
     const names = new Set<string>(BONES);
@@ -96,7 +95,11 @@ export class Character {
   }
 
   /** a private copy: shared geometry, own skeleton and materials */
-  private clone(src: THREE.Group) {
+  private lod: { m: THREE.SkinnedMesh; lo: THREE.BufferGeometry; hi: THREE.BufferGeometry }[] = []; private full = false;
+  /** full = the detailed body (cutscenes); both share one skeleton, so the swap is invisible at game distance */
+  detail(full: boolean) { if (full !== this.full) { this.full = full; for (const l of this.lod) l.m.geometry = full ? l.hi : l.lo; } }
+  private clone(src: THREE.Group, full: THREE.Group | null) {
+    const hi = new Map<string, THREE.BufferGeometry>(); full?.traverse((o: any) => { if (o.isSkinnedMesh) hi.set(o.material.name, o.geometry); });
     const map = new Map<THREE.Object3D, THREE.Object3D>(), out = src.clone(true);
     const walk = (a: THREE.Object3D, b: THREE.Object3D) => { map.set(a, b); a.children.forEach((c, i) => walk(c, b.children[i])); }; walk(src, out);
     out.traverse((o: any) => {
@@ -108,6 +111,7 @@ export class Character {
         : pbr('knit', { side: THREE.DoubleSide });
       if (k.startsWith('scarf')) this.scarfMat = m;
       if (Q.pbr) inject(m, 'fill', (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `outgoingLight += diffuseColor.rgb * ${k.startsWith('skin') ? '0.24' : '0.12'} * (0.6 + 0.4 * normal.z);\n#include <opaque_fragment>`); });   // a soft light from the camera side, like a reflector on a film set
+      const h = hi.get(from.material instanceof THREE.Material ? from.material.name : ''); if (h) this.lod.push({ m: o, lo: o.geometry, hi: h });
       this.mats.push(m); o.material = m; o.frustumCulled = false; o.castShadow = Q.shadows && !k.startsWith('face'); o.receiveShadow = Q.shadows;
     });
     return out;

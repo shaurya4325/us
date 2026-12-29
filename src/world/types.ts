@@ -73,5 +73,7 @@ export interface SceneAPI {
   update: (dt: number, t: number, eng: EngineAPI) => void;
   surface: (x: number, z: number, y: number) => Surface;
   levelOf?: (y: number) => number;
+  /** drop everything the camera cannot see (called when the camera is final for this frame) */
+  cull?: (cam: THREE.PerspectiveCamera, target: THREE.Vector3, film: boolean, force?: boolean) => void;
   dispose: () => void;
 }

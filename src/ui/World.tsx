@@ -109,13 +109,14 @@ export function World({ openDrawer }: { openDrawer: (id: string) => void }) {
 
   /* ---------- engine ---------- */
   const [nightUntil, setNightUntil] = useState(0), [vinyl, setVinyl] = useState<Zone | null>(null);
-  // graphics quality changed in Settings → rebuild the engine with the new tier
+  // graphics quality changed in Settings → rebuild the engine with the new tier, on a fresh canvas (key below): a closed
+  // 3D context cannot be reopened, reusing the old canvas is what used to leave a white screen
   const [gfxKey, setGfxKey] = useState(0);
-  useEffect(() => { const f = () => setGfxKey((k) => k + 1); window.addEventListener('us-gfx', f); return () => window.removeEventListener('us-gfx', f); }, []);
+  useEffect(() => { const f = () => { setHud(null); setGfxKey((k) => k + 1); }; window.addEventListener('us-gfx', f); return () => window.removeEventListener('us-gfx', f); }, []);
   useEffect(() => {
     let dead = false, e: Engine | null = null;
     const models = async () => { for (let i = 0; ; i++) try { return await loadCharacters(); } catch (err) { if (i > 3) throw err; await new Promise((r) => setTimeout(r, 400 * (i + 1))); } };
-    Promise.all([models(), loadScans(), Promise.race([document.fonts.load('800 44px "Nunito Variable"'), new Promise((r) => setTimeout(r, 1500))])]).then(() => {
+    Promise.all([models(), loadScans(), Promise.race([document.fonts.load('800 44px "Nunito Variable"').catch(() => null), new Promise((r) => setTimeout(r, 1500))])]).then(() => {
       if (dead) return;
       e = new Engine({
         canvas: canvas.current!, overlay: overlay.current!, fade: fade.current!, me, base, world: wRef.current, solo: SOLO,
@@ -182,9 +183,10 @@ export function World({ openDrawer }: { openDrawer: (id: string) => void }) {
   const close = () => { setPanel(null); sound('close'); };
   return (
     <>
-      <div className="world"><canvas ref={canvas} /></div>
+      <div className="world"><canvas key={gfxKey} ref={canvas} /></div>
       <div className="overlay3d" ref={overlay} />
       <div className="fade" ref={fade} />
+      {!hud && <div className="world-load" role="status"><i /><i /><i /><span>Growing the world</span></div>}
       <i className="bar top" /><i className="bar bottom" />
       {/* top centre: only things that are true right now */}
       <div className="hud love">

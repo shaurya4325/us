@@ -107,7 +107,7 @@ const GRADES: Record<GradeName, { lift: number[]; gamma: number[]; gain: number[
 export class Post {
   private rt: THREE.WebGLRenderTarget; private half: THREE.WebGLRenderTarget; private mixRT: THREE.WebGLRenderTarget; private bloom: UnrealBloomPass;
   private lp = LightPass(); private mp = MixPass(); private gp = LensPass(); private q = new FullScreenQuad(this.lp); private heavy = Q.shadows; private frame = 0;
-  private target = { lift: new THREE.Vector3(), gamma: new THREE.Vector3(1, 1, 1), gain: new THREE.Vector3(1, 1, 1), sat: 1, tint: new THREE.Vector3(1, 1, 1) };
+  private aim = { lift: new THREE.Vector3(), gamma: new THREE.Vector3(1, 1, 1), gain: new THREE.Vector3(1, 1, 1), sat: 1, tint: new THREE.Vector3(1, 1, 1) };
   /** cutscenes: 0 = everything sharp, 1 = strong soft focus around `focus` metres */
   dof = 0; focus = 10; indoor = false; groundY = 0;
   constructor(private r: THREE.WebGLRenderer, private scene: THREE.Scene, private cam: THREE.PerspectiveCamera) {
@@ -117,16 +117,17 @@ export class Post {
     this.bloom = new UnrealBloomPass(new THREE.Vector2(s.x / 2, s.y / 2), 0.34, 0.5, 1.0);
     this.setGrade('prairie', true);
   }
+  get target() { return this.rt; }
   setScene(s: THREE.Scene) { this.scene = s; }
   setSize(w: number, h: number, dpr: number) { const x = Math.max(2, Math.floor(w * dpr)), y = Math.max(2, Math.floor(h * dpr)); this.rt.setSize(x, y); this.half.setSize(x >> 1, y >> 1); this.mixRT.setSize(x, y); this.bloom.setSize(x / 2, y / 2); }
   setGrade(name: GradeName, now = false) {
-    const g = GRADES[name] ?? GRADES.prairie, T = this.target;
+    const g = GRADES[name] ?? GRADES.prairie, T = this.aim;
     T.lift.fromArray(g.lift); T.gamma.fromArray(g.gamma); T.gain.fromArray(g.gain); T.sat = g.sat; T.tint.fromArray(g.tint);
     if (now) this.blend(1);
   }
   /** ease the grade toward its target (biome changes fade instead of popping) */
   private blend(k: number) {
-    const u = this.gp.uniforms, T = this.target;
+    const u = this.gp.uniforms, T = this.aim;
     u.uLift.value.lerp(T.lift, k); u.uGamma.value.lerp(T.gamma, k); u.uGain.value.lerp(T.gain, k); u.uTint.value.lerp(T.tint, k); u.uSat.value += (T.sat - u.uSat.value) * k;
   }
   disableHeavy() { this.heavy = false; }

@@ -16,6 +16,7 @@ import { GIANTS, KINDS, SPAWNS, type NodeKindId, type Part } from './nodes';
 import { fastHeight, BiomeStreamer } from './BiomeStreamer';
 import { Structures } from './AbandonedStructures';
 import { addDecor } from './decor';
+import { inView, upload, viewChanged } from './cull';
 import type { EngineAPI, Interactable, SceneAPI, WorldDoc } from './types';
 import type { Who } from '../config/people';
 
@@ -35,7 +36,7 @@ export const cellPos = (c: { gx: number; gz: number }) => [PLOT.x + c.gx * CELL,
 const H = (x: number, z: number) => sampleTerrain(x, z).h;
 
 interface Node { id: string; kind: NodeKindId; biome: BiomeId; x: number; z: number; y: number; s: number; idx: number; hp: number; wob: number; rot: number }
-interface NodeSet { biome: BiomeId; kind: NodeKindId; meshes: { m: THREE.InstancedMesh; part: Part }[]; nodes: Node[]; dirty: boolean; imp?: { mesh: THREE.InstancedMesh; c: THREE.Vector3; rt: THREE.WebGLRenderTarget } }
+interface NodeSet { biome: BiomeId; kind: NodeKindId; meshes: { m: THREE.InstancedMesh; part: Part; cols: Float32Array }[]; nodes: Node[]; dirty: boolean; imp?: { mesh: THREE.InstancedMesh; c: THREE.Vector3; rt: THREE.WebGLRenderTarget; cols: Float32Array } }
 interface Bug { x: number; y: number; z: number; a: number; cx: number; cz: number; gone: number; biome: BiomeId }
 
 /** a 4x4 bucket grid so collision and "what's near me" checks stay cheap with hundreds of nodes */
@@ -175,7 +176,7 @@ export class Overworld implements SceneAPI {
         const m = new THREE.InstancedMesh(part.geo(), matFor(KINDS[kind], part), ns.length);
         m.castShadow = Q.shadows && !part.glow; m.receiveShadow = Q.shadows;
         ns.forEach((n, i) => m.setColorAt(i, this.col.set(part.palette ? part.palette[(i * 7 + (n.id.length * 3)) % part.palette.length] : 0xffffff)));
-        this.streamer.groups[biome].add(m); set.meshes.push({ m, part });
+        this.streamer.groups[biome].add(m); m.frustumCulled = false; set.meshes.push({ m, part, cols: (m.instanceColor!.array as Float32Array).slice() });
       }
       this.sets.push(set);
     }
@@ -204,7 +205,7 @@ export class Overworld implements SceneAPI {
   }
   /* level of detail + occlusion: near trees are full meshes, far ones become billboard impostors, and anything the
      terrain hides from the camera is skipped entirely */
-  private view = new THREE.Vector2(0, 6); private lodAt = new THREE.Vector2(1e9, 1e9); private camQ = new THREE.Quaternion();
+  private view = new THREE.Vector2(0, 6); private camQ = new THREE.Quaternion();
   private occluded(n: Node) {
     // the fixed iso camera sits 23 units back along (sin45·cos42, sin42, cos45·cos42) from the point it looks at
     const cx = this.view.x + 11.97, cy = 15.39, cz = this.view.y + 11.97, top = n.y + (KINDS[n.kind].tree ? 1.6 : 0.6);
@@ -216,30 +217,37 @@ export class Overworld implements SceneAPI {
     for (const set of this.sets) {
       if (!all && !set.dirty && !this.streamer.groups[set.biome].visible) continue;
       set.dirty = false;
-      let anyImp = false;
+      const K = KINDS[set.kind], at = set.meshes.map(() => 0); let imp = 0;
       for (const n of set.nodes) {
-        const down = this.isDown(n, now), K = KINDS[n.kind];
+        // only what the camera can see is packed into the buffers; the rest of the biome costs nothing
+        if (!inView(n.x, n.y + (K.tree ? 1.3 : 0.4), n.z, K.giant ? 6 : K.tree ? 2.2 : 0.9)) continue;
+        const down = this.isDown(n, now);
         let s = n.s;
         if (n.kind === 'planted') { const p = this.world.planted?.[n.id]; s = p && n.id ? Math.min(1, 0.25 + (now - p.at) / 90_000) * 0.9 : 0; }
-        const wob = n.wob > 0 ? Math.sin(n.wob * 40) * n.wob * 0.5 : 0, live = s > 0 && !down;
-        const dist = Math.hypot(n.x - this.view.x, n.z - this.view.y), hidden = live && dist > 6 && dist < 40 && this.occluded(n);
-        const far = !!set.imp && live && !hidden && n.wob <= 0 && dist > Q.lodNear;
-        if (set.imp) {
-          if (far) { anyImp = true; this.m4.compose(this.v.set(n.x, n.y, n.z).addScaledVector(set.imp.c, s), this.camQ, this.s3.setScalar(s)); }
-          else this.m4.makeScale(0, 0, 0);
-          set.imp.mesh.setMatrixAt(n.idx, this.m4);
+        if (s <= 0) continue;
+        const dist = Math.hypot(n.x - this.view.x, n.z - this.view.y);
+        if (!down && dist > 6 && dist < 40 && !this.film && this.occluded(n)) continue;
+        if (!down && set.imp && !this.film && n.wob <= 0 && dist > Q.lodNear) {
+          this.m4.compose(this.v.set(n.x, n.y, n.z).addScaledVector(set.imp.c, s), this.camQ, this.s3.setScalar(s)); set.imp.mesh.setMatrixAt(imp, this.m4); (set.imp.mesh.instanceColor!.array as Float32Array).set(set.imp.cols.subarray(n.idx * 3, n.idx * 3 + 3), imp * 3); imp++; continue;
         }
-        for (const { m, part } of set.meshes) {
-          const show = !hidden && !far && (part.stump ? down && s > 0 : live);
-          this.m4.compose(this.v.set(n.x, n.y, n.z), this.q.setFromEuler(this.e.set(wob * (K.tree ? 0.3 : 0), n.rot, wob * (K.tree ? 0.3 : 0.4))), this.s3.setScalar(show ? (part.stump ? n.s : s) : 0.0001));
-          m.setMatrixAt(n.idx, this.m4);
+        const wob = n.wob > 0 ? Math.sin(n.wob * 40) * n.wob * 0.5 : 0;
+        for (let q = 0; q < set.meshes.length; q++) {
+          const { m, part, cols } = set.meshes[q]; if (!!part.stump !== down) continue;
+          this.m4.compose(this.v.set(n.x, n.y, n.z), this.q.setFromEuler(this.e.set(wob * (K.tree ? 0.3 : 0), n.rot, wob * (K.tree ? 0.3 : 0.4))), this.s3.setScalar(part.stump ? n.s : s));
+          const k = at[q]++; m.setMatrixAt(k, this.m4); (m.instanceColor!.array as Float32Array).set(cols.subarray(n.idx * 3, n.idx * 3 + 3), k * 3);
         }
       }
-      // skip draws that would show nothing (no stumps yet, no planted saplings yet)
-      const anyDown = set.nodes.some((n) => n.id && this.isDown(n, now)), anyLive = set.nodes.some((n) => n.id && !this.isDown(n, now));
-      for (const { m, part } of set.meshes) { m.visible = part.stump ? anyDown : anyLive || !!set.nodes.find((n) => n.wob > 0); m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
-      if (set.imp) { set.imp.mesh.visible = anyImp; set.imp.mesh.instanceMatrix.needsUpdate = true; }
+      set.meshes.forEach(({ m }, q) => upload(m, at[q]));
+      if (set.imp) upload(set.imp.mesh, imp);
     }
+  }
+  /** the engine calls this once the camera is final for the frame; film = a cutscene camera (no billboards, no iso occlusion) */
+  private film = false;
+  cull(cam: THREE.PerspectiveCamera, target: THREE.Vector3, film: boolean, force = false) {
+    const moved = viewChanged(cam, force || film !== this.film); this.film = film;
+    this.streamer.view(cam, target, film, moved);
+    if (moved) for (const s of this.sets) if (this.streamer.groups[s.biome].visible) s.dirty = true;
+    if (this.sets.some((s) => s.dirty)) this.refreshNodes();
   }
 
   /** billboard impostors: render each tree kind once, from the exact game camera angle, into a small texture; far
@@ -256,22 +264,26 @@ export class Overworld implements SceneAPI {
       for (const { m, part } of set.meshes) {
         if (part.stump) continue;
         const mm = (pbr(part.wind ? 'foliage' : 'bark') as THREE.MeshStandardMaterial);
-        if (part.palette) mm.color.set(part.palette[0]);
+        // leaves are photographed in mid grey (alpha 0.8) and take each tree's own colour when drawn; trunks keep theirs (alpha 1)
+        if (part.wind) mm.color.setRGB(0.5, 0.5, 0.5); else if (part.palette) mm.color.set(part.palette[0]);
+        mm.transparent = true; mm.blending = THREE.NoBlending; mm.opacity = part.wind ? 0.8 : 1;
         const mesh = new THREE.Mesh(m.geometry, mm); tmp.add(mesh);
         m.geometry.computeBoundingBox(); box.union(m.geometry.boundingBox!);
       }
       const c = box.getCenter(new THREE.Vector3()), rad = box.getSize(new THREE.Vector3()).length() / 2;
       const oc = new THREE.OrthographicCamera(-rad, rad, rad, -rad, 0.1, rad * 6);
       oc.quaternion.copy(cam.quaternion); oc.position.copy(c).add(new THREE.Vector3(0, 0, rad * 3).applyQuaternion(cam.quaternion)); oc.updateMatrixWorld();
-      const rt = new THREE.WebGLRenderTarget(128, 128); rt.texture.generateMipmaps = true; rt.texture.minFilter = THREE.LinearMipmapLinearFilter;
-      r.setRenderTarget(rt); r.setClearColor(K.parts[1]?.palette?.[0] ?? 0x88aa66, 0);   // leaf-coloured edges, no dark fringe
+      const rt = new THREE.WebGLRenderTarget(256, 256); rt.texture.generateMipmaps = true; rt.texture.minFilter = THREE.LinearMipmapLinearFilter;
+      r.setRenderTarget(rt); r.setClearColor(new THREE.Color(0.4, 0.4, 0.4), 0);   // leaf-grey edges, no dark fringe
       r.clear(); r.render(tmp, oc);
       tmp.traverse((o: any) => { if (o.isMesh) (o.material as THREE.Material).dispose(); });
       const quad = new THREE.PlaneGeometry(rad * 2, rad * 2);
-      const mesh = new THREE.InstancedMesh(quad, new THREE.MeshBasicMaterial({ map: rt.texture, alphaTest: 0.45, transparent: false }), set.nodes.length);
+      const mesh = new THREE.InstancedMesh(quad, new THREE.MeshBasicMaterial({ map: rt.texture, alphaTest: 0.4, transparent: false }), set.nodes.length);
+      (mesh.material as THREE.MeshBasicMaterial).onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', 'diffuseColor.rgb *= mix(vec3(1.0), vColor * 2.0, 1.0 - smoothstep(0.85, 0.97, diffuseColor.a));'); };
+      const leaf = set.meshes.find((q) => q.part.wind) ?? set.meshes[0]; mesh.setColorAt(0, this.col.set(0xffffff));
       (mesh.material as THREE.MeshBasicMaterial).color = LIGHT.day.value;   // shared: far trees follow the time of day
-      mesh.visible = false; this.streamer.groups[set.biome].add(mesh);
-      set.imp = { mesh, c, rt }; set.dirty = true;
+      mesh.frustumCulled = false; mesh.visible = false; this.streamer.groups[set.biome].add(mesh);
+      set.imp = { mesh, c, rt, cols: leaf.cols }; set.dirty = true;
     }
     r.setRenderTarget(prevTarget); r.setClearColor(prevClear, prevAlpha); r.shadowMap.enabled = prevShadow;
     this.refreshNodes(true);
@@ -671,8 +683,7 @@ export class Overworld implements SceneAPI {
     // hit wobble + periodic respawn refresh (visible biomes only)
     for (const n of this.nodes) if (n.wob > 0) { n.wob = Math.max(0, n.wob - dt); this.dirty(n); }
     this.view.set(P.x, P.z);
-    if ((this.refT += dt) > 2 || this.view.distanceTo(this.lodAt) > 1.5) { this.refT = 0; this.lodAt.copy(this.view); for (const s of this.sets) if (this.streamer.groups[s.biome].visible) s.dirty = true; }
-    if (this.sets.some((s) => s.dirty)) this.refreshNodes();
+    if ((this.refT += dt) > 2) { this.refT = 0; for (const s of this.sets) if (this.streamer.groups[s.biome].visible) s.dirty = true; }
     if (this.door) (this.door.material as THREE.MeshBasicMaterial).opacity = 0.35 + Math.sin(t * 3) * 0.2;
     // Sky-Cable packets glide to the hopper; the host phone is the single source of truth for income
     let pi = 0;

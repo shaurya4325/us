@@ -52,6 +52,9 @@ const angLerp = (a: number, b: number, k: number) => { let d = ((b - a + Math.PI
 
 interface Pet { id: PetId; owner: Who; mesh: THREE.Mesh; x: number; z: number; y: number; yaw: number; hop: number; target: [number, number] | null }
 
+/** where you stood when the graphics level changed, so the rebuilt world puts you back there */
+let resume: { x: number; y: number; z: number; yaw: number; at: number } | null = null;
+
 export class Engine implements EngineAPI {
   me: Who; partner: Who; world: WorldDoc; host: boolean; partnerName: string; coop: CoopTasks;
   player = { x: 0, y: 0, z: 0 };
@@ -88,12 +91,12 @@ export class Engine implements EngineAPI {
     this.o = o; this.me = o.me; this.partner = o.me === 'shaurya' ? 'arushi' : 'shaurya'; this.world = o.world;
     this.host = o.me === 'shaurya' || o.solo; this.partnerName = PEOPLE[this.partner].name;
     chooseTier();                                             // decides materials, post, shadows, reflections for this mount
-    this.renderer = new THREE.WebGLRenderer({ canvas: o.canvas, antialias: false, powerPreference: 'high-performance', stencil: false });
+    this.renderer = new THREE.WebGLRenderer({ canvas: o.canvas, antialias: !Q.post, powerPreference: 'high-performance', stencil: false });
     this.renderer.shadowMap.enabled = Q.shadows; this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;   // soft directional shadows (high)
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = Q.pbr ? THREE.NeutralToneMapping : THREE.NoToneMapping; this.renderer.toneMappingExposure = 1.05;
     this.renderer.info.autoReset = false;
-    this.maxDpr = Math.min(window.devicePixelRatio || 1, 1.5); this.dpr = this.maxDpr;
+    this.maxDpr = Math.min(window.devicePixelRatio || 1, Q.maxDpr); this.dpr = this.maxDpr;
     this.camera = new THREE.PerspectiveCamera(FOV, 1, 0.5, 140);
     this.camera.position.set(Math.sin(YAW) * Math.cos(PITCH) * 23, Math.sin(PITCH) * 23, Math.cos(YAW) * Math.cos(PITCH) * 23); this.camera.lookAt(0, 0, 0);
     if (Q.post) this.post = new Post(this.renderer, new THREE.Scene(), this.camera);
@@ -125,7 +128,15 @@ export class Engine implements EngineAPI {
     this.coop.onPartnerKey = (id) => (this.cur as any).partnerKey?.(id);
     this.mount(new Overworld());
     this.applyCapes();
-    this.raf = requestAnimationFrame(this.loop);
+    if (resume && Date.now() - resume.at < 20_000) { const g = this.cur.ground(resume.x, resume.z, resume.y + 1); if (g !== null) { this.player.x = resume.x; this.player.z = resume.z; this.player.y = g; this.yaw = resume.yaw; this.camTarget.set(resume.x, g, resume.z); } }
+    resume = null;
+    // build every shader before the first frame, in parallel and without freezing: no hitch when a new land comes into view
+    const go = () => { if (!this.alive || this.raf) return; this.last = performance.now(); this.raf = requestAnimationFrame(this.loop); };
+    this.warm().then(go, go); setTimeout(go, 6000);
+  }
+  private warm() {
+    this.renderer.setRenderTarget(this.post?.target ?? null);   // programs depend on where they draw to
+    const p = this.renderer.compileAsync(this.cur.scene, this.camera); this.renderer.setRenderTarget(null); return p;
   }
 
   /* ---------- scene lifecycle ---------- */
@@ -146,7 +157,7 @@ export class Engine implements EngineAPI {
     else { const [px, py, pz] = s.spawn(this.partner); this.pPos.set(px, py, pz); }
     this.pets.forEach((p) => { p.x = x + (Math.random() - 0.5) * 2; p.z = z + 1; p.y = y; p.target = null; });
     this.ctx = null; this.ctxT = 0;
-    this.camTarget.set(x, y, z);
+    this.camTarget.set(x, y, z); this.camera.updateMatrixWorld(); s.cull?.(this.camera, this.camTarget, false, true);
   }
   private swap(make: () => SceneAPI) {
     if (this.fading) return;
@@ -158,8 +169,8 @@ export class Engine implements EngineAPI {
       old.scene.remove(...this.owned());
       old.dispose(); this.renderer.renderLists.dispose();      // the outside world is fully unloaded
       this.mount(make());
-      this.renderer.compile(this.cur.scene, this.camera);
-      requestAnimationFrame(() => { f.style.opacity = '0'; sound('doorShut'); setTimeout(() => (this.fading = false), 350); });
+      const show = () => { if (!shown && this.alive) { shown = true; reveal(); } }; let shown = false; this.warm().then(show, show); setTimeout(show, 4000);
+      const reveal = () => requestAnimationFrame(() => { f.style.opacity = '0'; sound('doorShut'); setTimeout(() => (this.fading = false), 350); });
     }, 360);
   }
   enter = () => { if (Object.keys(this.world.rooms ?? {}).length) this.swap(() => new Interior(this.world)); };
@@ -474,6 +485,7 @@ export class Engine implements EngineAPI {
   private loop = (now: number) => {
     if (!this.alive) return;
     this.raf = requestAnimationFrame(this.loop);
+    if (this.steady && now - this.last < 29) return;            // old phones: an even 30 beats a jumpy 35 to 50
     const real = Math.max(0, (now - this.last) / 1000); let dt = Math.min(0.05, real); this.last = now;
     this.frames++; this.fpsT += dt;
     if (this.fpsT >= 1.5) { this.fps = Math.round(this.frames / this.fpsT); this.frames = 0; this.fpsT = 0; this.adapt(); }
@@ -486,21 +498,18 @@ export class Engine implements EngineAPI {
     if (this.hudT > 0.12) { this.hudT = 0; this.emitHud(); }
   };
 
+  private steady = false;
   private adapt() {
-    // already at the lowest resolution and still slow for ~6 s: drop the heavy effects now and a whole tier next time
-    if (this.fps < 40 && this.dpr <= 1 && Q.tier !== 'low' && tierPref() === 'auto' && (this.slowFor += 1) >= 4) {
-      this.slowFor = 0; const next = lower(Q.tier); rememberDown(next);
-      if (Q.tier === 'high') {
-        Q.shadows = Q.reflections = Q.shafts = false; Q.tier = 'medium';
-        this.renderer.shadowMap.enabled = false; const L = this.cur.scene.userData.light; if (L?.sun) L.sun.castShadow = false;
-        this.post?.disableHeavy(); this.shadows.mesh.visible = true;
-      } else { this.post?.dispose(); this.post = null; Q.post = Q.bloom = false; Q.tier = 'low'; }
-      console.info('[gfx] stepped down to', Q.tier);
-      return;
+    // lowest resolution and still slow for ~6 s: rebuild one graphics level lower (Auto only), right where you stand
+    if (this.fps < 40 && this.dpr <= Q.minDpr && Q.tier !== 'low' && tierPref() === 'auto' && (this.slowFor += 1) >= 4 && !this.moment && !this.fading) {
+      this.slowFor = 0; rememberDown(lower(Q.tier)); console.info('[gfx] stepping down from', Q.tier); window.dispatchEvent(new Event('us-gfx')); return;
     }
-    if (this.fps >= 40) this.slowFor = 0;
-    if (this.fps < 52 && this.dpr > 1) { this.dpr = Math.max(1, this.dpr - 0.25); this.goodFor = 0; this.resize(); }
-    else if (this.fps >= 58 && this.dpr < this.maxDpr) { if ((this.goodFor += 1) > 5) { this.dpr = Math.min(this.maxDpr, this.dpr + 0.25); this.goodFor = 0; this.resize(); } }
+    // already as light as it gets and still uneven: hold a steady 30 (cooler phone, no judder)
+    if (this.steady) return;
+    if (Q.tier === 'low' && this.fps < 45 && this.dpr <= Q.minDpr && (this.slowFor += 1) >= 5 && !this.moment) { this.steady = true; console.info('[gfx] steady 30'); return; }
+    if (this.fps >= 45) this.slowFor = 0;
+    if (this.fps < 50 && this.dpr > Q.minDpr) { this.dpr = Math.max(Q.minDpr, this.dpr - (this.fps < 35 ? 0.3 : 0.15)); this.goodFor = 0; this.resize(); }
+    else if (this.fps >= 58 && this.dpr < this.maxDpr) { if ((this.goodFor += 1) > 8) { this.dpr = Math.min(this.maxDpr, this.dpr + 0.15); this.goodFor = 0; this.resize(); } }
   }
 
   /** tell a character where the other one is: hands meet, heads turn */
@@ -695,6 +704,7 @@ export class Engine implements EngineAPI {
     this.sunW.copy(this.cam1).addScaledVector(LIGHT.sunDir.value, 120);
     // see-through hole around me (canopies/pillars in front dissolve)
     this.camera.updateMatrixWorld();
+    S.cull?.(this.camera, this.cam1, cq > 0.01); this.mine.detail(cq > 0.15); this.them.detail(cq > 0.15);
     this.v2.set(P.x, P.y + 0.85, P.z).project(this.camera);
     const db = this.renderer.getDrawingBufferSize(this.dbs);
     SEE.uP.value.set((this.v2.x * 0.5 + 0.5) * db.x, (this.v2.y * 0.5 + 0.5) * db.y); SEE.uR.value = db.y * (0.12 + 4 * cq); SEE.uZ.value = this.v2.z * 0.5 + 0.5 - 0.0004 - 0.01 * cq;
@@ -803,6 +813,7 @@ export class Engine implements EngineAPI {
 
   dispose() {
     this.alive = false; cancelAnimationFrame(this.raf);
+    if (this.cur.kind === 'over') resume = { ...this.player, yaw: this.yaw, at: Date.now() };
     window.removeEventListener('resize', this.resize); window.removeEventListener('keydown', this.kd); window.removeEventListener('keyup', this.ku);
     this.net.close();
     this.cur.scene.remove(...this.owned());
