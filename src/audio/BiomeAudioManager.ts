@@ -14,7 +14,7 @@ export const ZONE_TRACKS: Record<Zone, { file: string; title: string }> = {
   home: { file: 'home', title: 'Calmant' },
   night: { file: 'night', title: 'Healing' },
 };
-export const MUSIC_CREDIT = 'Music: Kevin MacLeod — incompetech.com (CC BY 4.0) · Sound effects: Kenney & OpenGameArt (CC0)';
+export const MUSIC_CREDIT = 'Music: Kevin MacLeod — incompetech.com (CC BY 4.0) · Sound effects: Kenney & OpenGameArt (CC0), and Freesound recordings by yadronoff, InspectorJ, Garuda1982, Coolshows101sound, marb7e (CC BY 4.0) and others, full list in audio/CREDITS.txt';
 
 const FADE = 2500, BASE = 0.42;
 interface Voice { zone: Zone; el: HTMLAudioElement | null; pad: Pad | null; gain: number; target: number; from: number; t0: number; dead?: boolean }

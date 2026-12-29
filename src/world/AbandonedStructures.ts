@@ -307,7 +307,7 @@ export class Structures {
     }
     if (kind === 'brazier') {
       if (w.bridges?.sky) { E.toast('🌉 The Spirit-Bridge is up', 'Cross it to the Wind-Bell Sanctuary'); return true; }
-      E.play('cast', 0.8); E.sound('sizzle'); this.litMine = performance.now(); E.coop.key('brazier');
+      E.play('cast', 0.8); E.sound('ignite'); this.litMine = performance.now(); E.coop.key('brazier');
       return true;
     }
     if (kind === 'beam') { E.toast('✨ Light-beam anchor', `Stand here to hold the light bridge while ${E.partnerName} crosses, then they pull the lever.`); return true; }

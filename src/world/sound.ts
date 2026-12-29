@@ -18,7 +18,7 @@ let zone: Zone | null = null;
 export const sound = (name: string, opt?: { vol?: number; rate?: number; delay?: number }) => { if (!isMuted()) playSfx((zone && GROUND[zone]?.[name]) || name, opt); };
 export const note = (midi: number) => { if (!isMuted()) playNote(midi); };
 /** music for a zone (biome, house, night) */
-export const music = (z: Zone | null) => { zone = z; setZone(z); setAmbience(z && AMBIENCE[z]); warmGround(); };
+export const music = (z: Zone | null, air = z && AMBIENCE[z]) => { zone = z; setZone(z); setAmbience(air); warmGround(); };
 const warmGround = () => { if (zone) warm(zone === 'lagoon' ? ['step:sand', 'plunge'] : Object.values(GROUND[zone] ?? {})); };
 /** call after the sound settings change */
 export function syncMute() { setSfxMuted(isMuted()); const m = musicLevel(); setMusicMuted(m <= 0); setMusicVolume(m); }

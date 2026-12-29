@@ -257,7 +257,7 @@ export class Engine implements EngineAPI {
   eat(id: string) {
     const I = item(id); if (I.cat !== 'treat' || (this.world.inv?.[id] ?? 0) < 1) return;
     this.patch({}, { [`inv.${id}`]: -1, [`stats.ate`]: 1 });
-    this.play('eat', 0.9); sound('pop'); sound('ding', { delay: 0.25 }); this.fx('heart', this.player.x, this.player.y + 1.4, this.player.z, 8);
+    this.play('eat', 0.9); sound('eat'); sound('ding', { delay: 0.25 }); this.fx('heart', this.player.x, this.player.y + 1.4, this.player.z, 8);
     const until = performance.now() + 180_000;
     if (I.buff === 'speed') this.buffs.push({ b: 'speed', until });
     if (I.buff === 'hearts') this.buffs.push({ b: 'hearts', until });
@@ -372,7 +372,8 @@ export class Engine implements EngineAPI {
         if (k >= 1) { m.beat = 3; H.visible = false; sound('chime'); this.hearts.burst(this.v1.x, this.v1.y + 0.1, this.v1.z, 16, 0xff5f97, 0.8, 0.9, 0.16, 1.5, false); }
       }
     } else at(0, m.kind === 'hug' ? 0.7 : 0.35, () => {
-      sound(m.kind === 'hug' ? 'hug' : m.kind === 'pat' ? 'squish' : m.kind === 'dance' ? 'chime' : 'shimmer'); sound('sparkle', { delay: 0.25, vol: 0.5 });
+      if (['campfire', 'leaves', 'snowman', 'lanterns', 'fishing', 'picnic'].includes(m.kind)) sound('scene:' + m.kind);   // the real thing
+      else { sound(m.kind === 'hug' ? 'hug' : m.kind === 'pat' ? 'squish' : m.kind === 'dance' ? 'chime' : 'shimmer'); sound('sparkle', { delay: 0.25, vol: 0.5 }); }
       this.hearts.burst(m.mx, y + 1.75, m.mz, 7, 0xffa3c4, 0.7, 0.6, 0.15, 1.7, false);
     });
     if ((this.momentHeartT -= dt) <= 0) { this.momentHeartT = 0.42; const who = m.kind === 'pat' || m.kind === 'kiss' ? (m.beat > 0 ? R : null) : null, w = who ? who.headWorld(this.v1) : this.v1.set(m.mx, y + 1.62, m.mz); if (t > 1.2) this.hearts.burst(w.x, w.y + 0.2, w.z, 1, 0xff9ec4, 0.35, 0.5, 0.14, 1.8, false); }
@@ -577,7 +578,7 @@ export class Engine implements EngineAPI {
     if (spd > 0.3 && !mo) this.yaw = angLerp(this.yaw, Math.atan2(this.vel.x, this.vel.y), 1 - Math.exp(-12 * dt));
     // splash when stepping into water
     const inWater = wading || swimming;   // the lagoon/streams and the indoor pool both splash as you step in
-    if (inWater !== this.wasWater) { if (inWater) { sound('splash', { vol: swimming ? 0.8 : 0.6 }); this.fx('splash', P.x, P.y + 0.2, P.z, swimming ? 16 : 10); } this.wasWater = inWater; }
+    if (inWater !== this.wasWater) { if (inWater) { sound(swimming ? 'plunge' : 'splash'); this.fx('splash', P.x, P.y + 0.2, P.z, swimming ? 16 : 10); } this.wasWater = inWater; }
     // my chibi
     const over = this.animOverride && now < this.animUntil ? this.animOverride : null;
     if (over && spd > 0.8 && over !== 'hands') this.animOverride = null;

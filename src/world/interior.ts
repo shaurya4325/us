@@ -327,7 +327,7 @@ export class Interior implements SceneAPI {
       case 'trophy': E.ui('trophy'); break;
       case 'hammock': E.play('sit', 5); heart(); E.ui('event', { type: 'room', text: 'is in the rooftop hammock under the lanterns' }); E.ui('night', 30); break;
       case 'sofa': E.play('sit', 5); heart(); E.sound('squish'); E.ui('event', { type: 'room', text: 'is on the living-room sofa, saving you a spot' }); break;
-      case 'fire': E.play('sit', 3); E.fx('gold', p.x - 0.6, p.y + 0.6, p.z, 14); E.sound('sizzle'); E.toast('🔥 Toasty', 'The fireplace crackles softly'); break;
+      case 'fire': E.play('sit', 3); E.fx('gold', p.x - 0.6, p.y + 0.6, p.z, 14); E.sound('scene:campfire'); E.toast('🔥 Toasty', 'The fireplace crackles softly'); break;
       case 'games': E.play('sit', 4); E.sound('pop'); E.toast('🎲 Board game night', 'Best of three?'); break;
       case 'blanket': E.play('hug', 1.5); E.sound('squish'); heart(); E.toast('🧣 Cozy blanket', 'Big enough for two'); break;
       case 'guitar': E.play('wave', 1.6); [60, 64, 67, 72, 67, 64].forEach((n, i) => setTimeout(() => E.sound('harp', { rate: 2 ** ((n - 72) / 12) }), i * 160)); E.fx('heart', p.x, p.y + 1.6, p.z, 6); break;

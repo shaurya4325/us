@@ -552,11 +552,11 @@ export class Overworld implements SceneAPI {
       return;
     }
     if (id === 'fish') {
-      E.play('cast', 1.8); E.sound('cast');
+      E.play('cast', 1.8); E.sound('cast'); setTimeout(() => E.sound('reel'), 500);
       setTimeout(() => {
         E.fx('splash', E.player.x + 1, -0.1, E.player.z + 1, 16); E.sound('splash');
         const luck = 0.62 + E.tier('rod') * 0.08 + (E.synergy() > 1 ? 0.1 : 0);
-        if (Math.random() < luck) E.give(biomeAt(E.player.x, E.player.z)[0] === 'lagoon' && Math.random() < 0.3 ? { fish: E.synergy(), pearl: 1 } : { fish: E.synergy() }, E.player.x, E.player.y + 1, E.player.z, 'koi');
+        if (Math.random() < luck) E.sound('fish'), E.give(biomeAt(E.player.x, E.player.z)[0] === 'lagoon' && Math.random() < 0.3 ? { fish: E.synergy(), pearl: 1 } : { fish: E.synergy() }, E.player.x, E.player.y + 1, E.player.z, 'koi');
         else E.toast('🎣 The koi got away', 'So close!');
       }, 1600);
       return;
