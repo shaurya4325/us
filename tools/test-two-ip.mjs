@@ -122,11 +122,11 @@ const skipTour = (d) => d.eval(`(async()=>{ for (let i=0;i<20;i++) { const b=[..
 {
   check('Both pages are secure (needed for microphone and passcode)', await S.eval('isSecureContext') === true && await A.eval('isSecureContext') === true, `${await S.eval('location.origin')} / ${await A.eval('location.origin')}`);
   check('Passcode screen → main screen, on both', (await each(enter)).every(Boolean));
-  check('Main screen sees the other one online', await S.until(`document.querySelector('.title-card .fine').textContent.includes('Arushi is online')`) && await A.until(`document.querySelector('.title-card .fine').textContent.includes('Shaurya is online')`));
+  check('Main screen sees the other one online', await S.until(`document.querySelector('.title-say').textContent.includes('Arushi is online')`) && await A.until(`document.querySelector('.title-say').textContent.includes('Shaurya is online')`));
   await S.click('.title-btns .cta', 'Play'); await sleep(4000);
   check('One pressed Play: waiting room, world stays closed', await S.eval(`!!document.querySelector('.gate-card') && document.querySelector('.gate-card h1').textContent.includes('Waiting for Arushi') && !document.querySelector('.world')`) === true && await A.eval(`!document.querySelector('.world')`) === true);
   await S.shot('01-waiting');
-  check('The other main screen says who is waiting', await A.until(`document.querySelector('.title-card .fine').textContent.includes('Shaurya is waiting for you')`, 8000));
+  check('The other main screen says who is waiting', await A.until(`document.querySelector('.title-say').textContent.includes('Shaurya is waiting for you')`, 8000));
   await S.click('.gate-card .cta', 'Summon');
   check('Summon button reaches the other device', await A.until(`${TOASTS}.includes('waiting at the gate')`, 10_000), await A.eval(TOASTS)); await A.shot('02-summoned');
   check('Summon button cools down', /Summoned/.test(await S.eval(`document.querySelector('.gate-card .cta').textContent`)));
@@ -263,7 +263,7 @@ const cycleTo = async (d, want) => { for (let i = 0; i < 4 && (await mode(d)) !=
 const heard = async (d, ms = 3000) => { const a = await stats(d); await sleep(ms); const b = await stats(d); return { energy: +(b.energy - a.energy).toFixed(6), bytes: b.received - a.received }; };
 const stats = async (d) => JSON.parse(await d.eval(`__voice.stats().then(s=>JSON.stringify(s))`));
 const linked = (ms = 60_000) => each((d) => d.until(`__voice.state.link==='live'`, ms)).then((r) => r.every(Boolean));
-const LOUD = 0.0005, QUIET = 0.00005;
+const LOUD = 0.1, QUIET = 0.01;   // energy over 3 s: speech measures 0.6 to 1, the last buffered packets after a release under 0.003
 if (part('voice')) {
   await calm();
   check('Voice link connects between the two addresses', await linked(), (await each((d) => d.eval('__voice.state.link'))).join(' / '));
@@ -292,9 +292,12 @@ if (part('voice')) {
   // no link at all, both ways
   await each((d) => d.eval(`__voice.pc?.close(); __voice.set({ link: 'failed' }); 1`));
   for (const [d, o] of [[S, A], [A, S]]) {
-    const n = await o.eval('__clips.length'); await d.ptr('.comms .cbtn.talk', 'pointerdown'); await sleep(2500); await d.ptr('.comms .cbtn.talk', 'pointerup');
+    const n = await o.eval('__clips.length');
+    // how long the page itself held the button: a busy computer delays both ends
+    await d.eval(`(()=>{ if (__voice.__p) return; const p=__voice.press.bind(__voice); __voice.__p=1; __voice.press=(on)=>{ p(on); if (on) __voice.__t=performance.now(); else __voice.__held=(performance.now()-__voice.__t)/1000; }; })()`);
+    await d.ptr('.comms .cbtn.talk', 'pointerdown'); await sleep(2500); await d.ptr('.comms .cbtn.talk', 'pointerup'); await sleep(300); const held = await d.eval('__voice.__held');
     const got = await o.until(`__clips.length===${n + 1}`, 12_000), end = await o.until(`__clips.at(-1)?.ended`, 15_000), c = (await o.json('__clips'))?.at(-1);
-    check(`No direct link: ${d.name}'s push-to-talk clip plays by itself for ${o.name}`, got && end && c.secs > 1.5, JSON.stringify(c));
+    check(`No direct link: ${d.name}'s push-to-talk clip plays by itself for ${o.name}`, got && end && held > 0.5 && c.secs > held - 0.6, `held ${held?.toFixed?.(2)} s, ` + JSON.stringify(c));
   }
   await S.eval(`delete __voice.offer; __voice.offer(); 1`); check('Voice link comes back afterwards', await linked());
 }

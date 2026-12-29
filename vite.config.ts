@@ -6,7 +6,7 @@ import { existsSync, readdirSync } from 'node:fs';
 // relative base works for the APK (Capacitor) and GitHub Pages (/repo/). Two pages: the game and the QR download page.
 export default defineConfig({
   base: './',
-  server: { watch: { ignored: ['**/release/**', '**/desktop/**', '**/android/**'] } },   // the app builds lock files in there
+  server: { watch: { ignored: ['**/release/**', '**/desktop/**', '**/android/**', '**/dist*/**', '**/shots*/**'] } },   // the app builds lock files in there
   plugins: [react(), {
     // tells the game which mood photos exist here (public/photos is git-ignored, so a fresh clone has none and shows initials)
     name: 'photo-list', config() {

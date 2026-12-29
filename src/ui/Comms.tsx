@@ -1,5 +1,6 @@
 // In-game comms: text chat (messages also pop up as speech bubbles over your characters) and voice chat
 // (off → push-to-talk → always-on mic). Lives inside the World, so it only runs while you're both in the game.
+import { age } from '../lib/clock';
 import { MessageCircle, Mic, MicOff, Play, Radio, SendHorizontal, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { useEffect, useRef, useState } from 'react';
@@ -47,9 +48,11 @@ export function Comms({ eng, base, me, partner, toast }: { eng: Engine | null; b
     sound('select'); buzz('light');
     toast(next === 'off' ? '🔇 Voice off' : next === 'ptt' ? '📻 Push to talk' : '🎙️ Mic always on', next === 'off' ? 'Your mic is closed' : next === 'ptt' ? 'Hold the TALK button while you speak' : 'Talk freely, tap to mute');
   };
+  const held = useRef(false);
   const talk = async (on: boolean) => {
-    if (mode !== 'ptt' || on === pressing) return;
-    setPressing(on); voice.current?.press(on); buzz(on ? 'medium' : 'light'); sound(on ? 'tick' : 'click', { vol: 0.6 });
+    // a ref, not the state: a quick tap is released before React has drawn the press, and must still close the mic
+    if ((on && mode !== 'ptt') || on === held.current) return;
+    held.current = on; setPressing(on); voice.current?.press(on); buzz(on ? 'medium' : 'light'); sound(on ? 'tick' : 'click', { vol: 0.6 });
     if (!on) {   // a clip recorded while there was no direct link is always finished and sent (even if the link came back)
       const data = await voice.current?.endClip();
       if (!data) return;
@@ -72,7 +75,7 @@ export function Comms({ eng, base, me, partner, toast }: { eng: Engine | null; b
       if (m.text) engRef.current?.say(m.from, m.text);
       if (m.from === partner) {
         if (!openRef.current) setUnread((n) => n + 1);
-        if (m.voice && Date.now() - m.at < 120_000) playClip(m.voice);
+        if (m.voice && age(m.at) < 120_000) playClip(m.voice);
         else sound('notify', { vol: 0.7 });
       }
     }

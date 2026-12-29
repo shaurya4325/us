@@ -23,7 +23,7 @@ export class VoiceLink {
   private remote = new Audio(); private ac: AudioContext | null = null; private meter: any = null;
   private localAn: AnalyserNode | null = null; private remoteAn: AnalyserNode | null = null;
   private mode: VoiceMode = 'off'; private pressing = false; private muted = false;
-  private rec: MediaRecorder | null = null; private chunks: Blob[] = []; private linkLost = false;
+  private rec: MediaRecorder | null = null; private linkLost = false;
 
   constructor(private path: string, private me: Who) {
     this.remote.autoplay = true; (this.remote as any).playsInline = true;
@@ -127,6 +127,7 @@ export class VoiceLink {
     return true;
   }
   setMuted(m: boolean) { this.muted = m; this.apply(); }
+  private parts = new WeakMap<MediaRecorder, Blob[]>();
   /** push-to-talk: hold. Over a direct link this opens the mic. The words are recorded as well, so if the link is missing
    *  or drops while you hold, they still arrive as a walkie-talkie clip; with a good link the recording is thrown away */
   press(on: boolean) {
@@ -135,9 +136,10 @@ export class VoiceLink {
     this.linkLost = this.state.link !== 'live';
     if (!this.rec) {
       try {
-        this.chunks = []; this.rec = new MediaRecorder(this.stream, { audioBitsPerSecond: 24000 });
-        this.rec.ondataavailable = (e) => this.chunks.push(e.data); this.rec.start();
-        setTimeout(() => this.rec?.state === 'recording' && this.rec.stop(), 20_000);
+        // each recording keeps its own pieces, so two presses close together never mix
+        const rec = new MediaRecorder(this.stream, { audioBitsPerSecond: 24000 }), parts: Blob[] = [];
+        rec.ondataavailable = (e) => parts.push(e.data); rec.start(); this.rec = rec; this.parts.set(rec, parts);
+        setTimeout(() => rec.state === 'recording' && rec.stop(), 20_000);   // only this one, never a later press
       } catch { this.rec = null; }
     }
   }
@@ -148,7 +150,7 @@ export class VoiceLink {
     if (!this.linkLost && this.state.link === 'live') { if (r.state === 'recording') r.stop(); return null; }
     return new Promise((ok) => {
       r.onstop = () => {
-        const blob = new Blob(this.chunks, { type: r.mimeType || 'audio/webm' });
+        const blob = new Blob(this.parts.get(r) ?? [], { type: r.mimeType || 'audio/webm' });
         if (blob.size < 1500) return ok(null);
         const fr = new FileReader(); fr.onload = () => ok(fr.result as string); fr.readAsDataURL(blob);
       };
