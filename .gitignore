@@ -12,3 +12,4 @@ release/
 .env.local
 shots*/
 desktop/node_modules
+dist-two*/

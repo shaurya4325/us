@@ -1,20 +1,21 @@
 // Chat + voice sweep as two phones (demo mode, Chrome's fake microphone). Checks that text arrives as chat + bubble,
 // that always-on voice really streams audio to the partner, that push-to-talk only transmits while held, and that
 // push-to-talk falls back to walkie-talkie clips when there's no direct link.
-//   npx vite --mode demo --port 5199   then   node tools/test-comms.mjs <outDir>
+//   npx vite --mode demo --port 5199   then   node tools/test-comms.mjs <outDir>      (US_PORT=5213 for another port)
 import { launch, sleep } from './cdp.mjs';
 import fs from 'node:fs';
 
 const OUT = process.argv[2] || 'shots-comms'; fs.mkdirSync(OUT, { recursive: true });
+const BASE = `http://localhost:${process.env.US_PORT || 5199}/`;
 const ROOM = 'comm0000000000000000000000000011';
 const results = [];
 const check = (name, ok, detail = '') => { results.push({ name, ok: !!ok, detail }); console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? '  — ' + detail : ''}`); };
 const sess = (w) => `localStorage.setItem('us:session', JSON.stringify({ roomId: '${ROOM}', who: '${w}', deviceId: '${w}-d', v: 2 })); localStorage.setItem('vu:mute','1'); localStorage.setItem('vu:music','0'); localStorage.removeItem('us:voice');`;
 
 const b = await launch(844, 390);
-const A = await b.page('http://localhost:5199/?awake'); await sleep(3000);
+const A = await b.page(BASE + '?awake'); await sleep(3000);
 await A.eval(`localStorage.clear(); ${sess('arushi')} location.reload(); 1`); await sleep(3000);
-const B = await b.page('http://localhost:5199/?as=shaurya&awake');
+const B = await b.page(BASE + '?as=shaurya&awake');
 let up = false; for (let i = 0; i < 60 && !up; i++) { await sleep(500); up = await A.eval('!!window.__us?.cur && !!window.__voice') && await B.eval('!!window.__us?.cur && !!window.__voice'); }
 check('Both in the world, comms mounted', up && await A.eval(`!!document.querySelector('.comms .cbtn')`));
 const front = async (p) => { await p.send('Page.bringToFront'); await sleep(150); };
@@ -82,13 +83,14 @@ const after = await energy(B);
 check('Push-to-talk: silent again after release', after.e < 0.001 && after.bytes < 1000, JSON.stringify(after));
 
 /* ---------- walkie-talkie fallback (no direct link) ---------- */
-await front(A);
-await A.eval(`(()=>{ __voice.pc.close(); __voice.state.link = 'failed'; return 1 })()`);
+// the game repairs a lost link by itself within seconds, and then talks over it instead of sending a clip: on a slow
+// machine that used to happen before the button was pressed, so the repair is held back for this check
+await B.eval(`__voice.offer = async () => {}; 1`); await front(A);
+await A.eval(`(()=>{ __voice.pc.close(); __voice.set({ link: 'failed' }); return 1 })()`);
 await A.eval(`document.querySelector('.comms .cbtn.talk').dispatchEvent(new PointerEvent('pointerdown',{bubbles:true, pointerId: 1})); 1`); await sleep(2500);
-await A.eval(`document.querySelector('.comms .cbtn.talk').dispatchEvent(new PointerEvent('pointerup',{bubbles:true, pointerId: 1})); 1`); await sleep(1800);
-await front(B); await sleep(1500);
-await B.eval(`document.querySelector('.comms .cbtn').click(); 1`); await sleep(700);
-const clip = await B.eval(`[...document.querySelectorAll('.chat .msg')].some(m=>m.textContent.includes('voice clip'))`);
+await A.eval(`document.querySelector('.comms .cbtn.talk').dispatchEvent(new PointerEvent('pointerup',{bubbles:true, pointerId: 1})); 1`);
+await front(B); await B.eval(`document.querySelector('.comms .cbtn').click(); 1`);
+let clip = false; for (let i = 0; i < 60 && clip !== true; i++) { await sleep(400); clip = await B.eval(`[...document.querySelectorAll('.chat .msg')].some(m=>m.textContent.includes('voice clip'))`); }
 check('No direct link → push-to-talk sends a voice clip that arrives', clip);
 await B.shot(`${OUT}/walkie-clip.png`);
 
