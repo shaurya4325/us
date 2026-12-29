@@ -13,3 +13,159 @@ Sound effects — CC0 (public domain)
   sfx/ui      Kenney "Interface Sounds" (kenney.nl)
   sfx/water   "Water Splash & Slime SFX" (opengameart.org)
   sfx/kiss    recorded kiss sounds (from our love site)
+  sfx/real    carpet, plank, page, cover, latch, coins, rustle, shut, cloth: re-levelled takes from Kenney "RPG Audio"
+  sfx/real    wade, squeak: re-levelled takes from "Water Splash & Slime SFX"
+
+Field recordings (sfx/real) — found through Openverse (openverse.org), originals on freesound.org.
+Changes: trimmed, filtered, faded, levelled and re-encoded; the ambiences are looped.
+
+Creative Commons Attribution (credit required)
+  bed_hearth, scene_fire
+    "Campfire crackling - Loop" by marb7e — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)
+    https://freesound.org/people/marb7e/sounds/620324
+  chop
+    "Axe Chopping.wav" by yadronoff — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)
+    https://freesound.org/people/yadronoff/sounds/320376
+  chop
+    "Axe Chop.wav" by yadronoff — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)
+    https://freesound.org/people/yadronoff/sounds/320377
+  landgrass
+    "Jumping on grass 3.wav" by Coolshows101sound — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)
+    https://freesound.org/people/Coolshows101sound/sounds/640477
+  landgrass
+    "Jumping on grass 6.wav" by Coolshows101sound — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)
+    https://freesound.org/people/Coolshows101sound/sounds/640480
+  landgrass
+    "Jumping on grass 5.wav" by Coolshows101sound — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)
+    https://freesound.org/people/Coolshows101sound/sounds/640481
+  landgrass
+    "Jumping on grass 1.wav" by Coolshows101sound — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)
+    https://freesound.org/people/Coolshows101sound/sounds/640479
+  plop
+    "water plop splash falling sound effect" by Garuda1982 — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)
+    https://freesound.org/people/Garuda1982/sounds/539763
+  splash
+    "Splash, Jumping, D.wav" by InspectorJ — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)
+    https://freesound.org/people/InspectorJ/sounds/352098
+  splash
+    "Splash, Jumping, C.wav" by InspectorJ — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)
+    https://freesound.org/people/InspectorJ/sounds/352099
+  splash
+    "Splash, Jumping, B.wav" by InspectorJ — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)
+    https://freesound.org/people/InspectorJ/sounds/352100
+
+CC0 1.0 (public domain, credited as thanks) — https://creativecommons.org/publicdomain/zero/1.0/
+  anvil
+    "GolpeMetal.wav" by AverageHuman
+    https://freesound.org/people/AverageHuman/sounds/167612
+  bed_crickets
+    "Crickets Night 2" by PhilllChabbb
+    https://freesound.org/people/PhilllChabbb/sounds/245834
+  bed_leaves
+    "Slight wind shaking the foliage of a tree, gust of wind and birds singing, slight insect noises in the evening at the desert in San Miguel, Tohono Nation Reservation" by felix.blume
+    https://freesound.org/people/felix.blume/sounds/653361
+  bed_meadow
+    "Many birds singing with soft wind shaking a tree, insect noises, a plane passing at times and car in the end in a tallgrass prairie in Oklahoma" by felix.blume
+    https://freesound.org/people/felix.blume/sounds/655503
+  bed_pines
+    "Countryside near the forest, wind blowing near the foliage, bird and insect singing, road hum and cars passing sometimes recorded in a Tallgrass Prairie in Oklahoma" by felix.blume
+    https://freesound.org/people/felix.blume/sounds/646529
+  bed_stream
+    "splashing and burbling of water down a small stream hq" by Petrosilia
+    https://freesound.org/people/Petrosilia/sounds/592994
+  bed_waves
+    "ocean waves sea beach close stereo.wav" by lavatorius
+    https://freesound.org/people/lavatorius/sounds/91234
+  bell
+    "BELLHand-Blue Snowball Microphone, CU_Large, Strike_Nicholas Judy_TDC" by designerschoice
+    https://freesound.org/people/designerschoice/sounds/804746
+  build
+    "Chopping wood 01" by micahlg
+    https://freesound.org/people/micahlg/sounds/421928
+  build
+    "Chopping wood 02" by micahlg
+    https://freesound.org/people/micahlg/sounds/421929
+  build
+    "Hitting Axe into Tree: Outside tree, large tree, birds chirping in the background, slow swings: Hollow sounds, weak hits. Recorded with ZoomH6, with Rifle Microphone, EQ used to cut out low frequencies." by Kate_is_yellow
+    https://freesound.org/people/Kate_is_yellow/sounds/708203
+  cast
+    "Fishing Rod Cast - Swoosh" by mwchristian95
+    https://freesound.org/people/mwchristian95/sounds/725426
+  chime, unlock, hug
+    "Koshi Wind Chime" by Kinoton
+    https://freesound.org/people/Kinoton/sounds/376001
+  chopbig
+    "Chopping wood.wav" by 14FPanskaSilovsky_Petr
+    https://freesound.org/people/14FPanskaSilovsky_Petr/sounds/419928
+  crystal
+    "water - ice - glass cup - shaking ice (low cut at 196hz) 01.wav" by Anthousai
+    https://freesound.org/people/Anthousai/sounds/406251
+  ding, unlock, notify
+    "Koshi Wind Chimes, Medium" by Kinoton
+    https://freesound.org/people/Kinoton/sounds/378431
+  eat
+    "apple - bite 01.wav" by Anthousai
+    https://freesound.org/people/Anthousai/sounds/398756
+  eat
+    "apple - bite 02.wav" by Anthousai
+    https://freesound.org/people/Anthousai/sounds/398755
+  fish
+    "Fish Splashing Release 2.wav" by paulprit
+    https://freesound.org/people/paulprit/sounds/507093
+  fish
+    "Fish Splashing Release 1.wav" by paulprit
+    https://freesound.org/people/paulprit/sounds/507094
+  fish
+    "Fish Jumping Splash 2.wav" by paulprit
+    https://freesound.org/people/paulprit/sounds/507091
+  flare
+    "BELLHand-Blue Snowball Microphone, CU_Small, Metal, Ringing_Nicholas Judy_TDC" by designerschoice
+    https://freesound.org/people/designerschoice/sounds/804750
+  grass
+    "Footsteps in Nature" by flex0rnaut
+    https://freesound.org/people/flex0rnaut/sounds/465911
+  ignite
+    "Match - Strike and Light 02.wav" by JarredGibb
+    https://freesound.org/people/JarredGibb/sounds/248236
+  leaves
+    "Footsteps Leaves sequence.wav" by Wdomino
+    https://freesound.org/people/Wdomino/sounds/517119
+  pick, scene_leaves
+    "walking the leaves" by Magdaadga
+    https://freesound.org/people/Magdaadga/sounds/420390
+  pick
+    "footsteps - leaves 01.wav" by Anthousai
+    https://freesound.org/people/Anthousai/sounds/398776
+  pop
+    "Bubble Pop UI and Game Sounds Multiple Samples" by el_boss
+    https://freesound.org/people/el_boss/sounds/669921
+  reel
+    "Angel Fly Fish Reel Medium Wind_1.wav" by paulprit
+    https://freesound.org/people/paulprit/sounds/507072
+  sand
+    "Footsteps on gravel and sand (2 people) - 01.mp3" by Gutek
+    https://freesound.org/people/Gutek/sounds/201890
+  shimmer
+    "wind chimes post eq.flac" by Streety
+    https://freesound.org/people/Streety/sounds/29985
+  sizzle
+    "Frying Pan Sizzle" by BenjaminNelan
+    https://freesound.org/people/BenjaminNelan/sounds/353124
+  sizzle
+    "Butter Sizzling.wav" by hmoosher
+    https://freesound.org/people/hmoosher/sounds/382709
+  snow, scene_snow
+    "footsteps boots normal semipacked crusty crunchy snow slow medium speeds various and climbing up hill end and to concrete entrance.flac" by kyles
+    https://freesound.org/people/kyles/sounds/451962
+  sparkle, shimmer
+    "Wind Chime (G-003) +.wav" by GnoteSoundz
+    https://freesound.org/people/GnoteSoundz/sounds/169855
+  sparkle, ding
+    "wind chimes - single 02.wav" by Anthousai
+    https://freesound.org/people/Anthousai/sounds/398493
+  swim
+    "water movement body step out of pool splash drips.flac" by kyles
+    https://freesound.org/people/kyles/sounds/637948
+  wood
+    "Wooden Hover" by BenjaminNelan
+    https://freesound.org/people/BenjaminNelan/sounds/321082
